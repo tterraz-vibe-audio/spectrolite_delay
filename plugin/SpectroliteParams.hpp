@@ -81,6 +81,12 @@ static const int kGridCount = 7;
 
 static const double kMaxLength = 30.0;   // s, longest response
 static const double kMaxPreDelay = 6.0;  // s: 4 beats at 40 BPM
+// The response starts this much later, the dry signal too (latency 256 samples + this): where the
+// delay is 0 over a band, part of the response comes before t = 0 (a constant phase there), and
+// would be cut (the gain ripples by up to 20 dB); 5 ms leaves it under 0.1 dB.  Whole samples.
+static const double kLookAhead = 0.005;  // s
+
+static inline int lookAheadSamples(const double fs) { return static_cast<int>(std::lround(kLookAhead * fs)); }
 
 // Parameters of the response: a change rebuilds it (if the settings change)
 static inline bool isIRParam(const int i)
@@ -135,6 +141,7 @@ static inline spectrolite::Settings settings(const float* const p, const spectro
     s.maxLength = kMaxLength;
     s.fs = fs;
     s.pingPong = p[kParamPingPong] > 0.5f;
+    s.lookAhead = lookAheadSamples(fs) / fs;
     return s;
 }
 

@@ -292,6 +292,36 @@ static void testPingPong()
     check(early < 1e-5, "ping-pong cut short: nothing odd before the second echo", early, 1e-5);
 }
 
+static void testZeroDelayBand()
+{
+    // Dispersion zap: 40 ms at 20 Hz down to 0 at 2 kHz, 0 above, no feedback.  Without
+    // look-ahead the band above 2 kHz has a constant phase, half of its response before t = 0 is
+    // cut and the gain ripples (-21 to +6 dB); with 5 ms, a unit gain and the delays of the curve
+    Settings s = basic(0.0, 0.0);
+    s.rangeMs = 50.0;
+    s.curves.c[kCurveDelay] = line(0.8f, 0.0f);
+    s.curves.c[kCurveDelay].insert(0.6667f, 0.0f);
+    double worst[2] = { 0.0, 0.0 };
+    for (int ahead = 0; ahead < 2; ++ahead)
+    {
+        s.lookAhead = ahead ? 240.0 / s.fs : 0.0;
+        const Response r = build(s);
+        check(finite(r.h), "zero delay band finite");
+        for (double f = 25.0; f < 18000.0; f *= 1.07)
+            worst[ahead] = std::max(worst[ahead], std::fabs(20.0 * std::log10(std::abs(spectrum(r.h, f, s.fs)))));
+        if (ahead)
+        {
+            const Profiles p = profiles(s);
+            for (const double f : { 50.0, 200.0, 800.0 })
+                near(groupDelay(r.h, f, s.fs, 0.25) - s.lookAhead, Profiles::at(p.tau, uOfFreq(f)), 2e-4,
+                     "zero delay band: delays of the curve");
+        }
+    }
+    check(worst[0] > 10.0, "zero delay band without look-ahead: the ripple (known)", worst[0], 10.0);
+    check(worst[1] < 0.1, "zero delay band with 5 ms: unit gain (dB)", worst[1], 0.1);
+    std::printf("  zero delay band: gain error %.3g dB without look-ahead, %.3g dB with 5 ms\n", worst[0], worst[1]);
+}
+
 static void testSilence()
 {
     Settings s = basic(0.2, 0.5);
@@ -376,6 +406,7 @@ int main(int argc, char** argv)
     testLevelMinimumPhase();
     testCutShort();
     testPingPong();
+    testZeroDelayBand();
     testSilence();
     testConvolver();
     if (argc > 1 && std::strcmp(argv[1], "--bench") == 0)

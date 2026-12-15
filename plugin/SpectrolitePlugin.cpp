@@ -14,7 +14,8 @@
  *   (L, R) -> ring buffer -> pre-delay (a tap; a change crossfades two taps in 20 ms) -> with
  *   Ping-pong, the mono sum (L + R) / 2 on both inputs (crossfaded in 20 ms) -> convolution,
  *   L -> L and R -> R with the same response, or with Ping-pong the even echoes left and the
- *   odd ones right (Convolver.hpp; latency 256 samples, reported to the host) -> low cut ->
+ *   odd ones right (Convolver.hpp: blocks of 256 samples; the response starts kLookAhead late,
+ *   latency 256 samples + kLookAhead, reported to the host) -> low cut ->
  *   high cut -> width -> wet;
  *   out = wet x sin(pi/2 mix) + dry x cos(pi/2 mix) (dry: the ring buffer read the latency back)
  *   -> output gain -> bypass crossfade (to the delayed dry signal: same latency).
@@ -584,10 +585,12 @@ private:
         fRate = sr;
         fEngine.discard();
         fSetups.reset(new SpectroliteConv::Setups(SpectroliteConv::kHeadBlock, SpectroliteConv::tailBlock(sr)));
-        fEngine.configure(fSetups.get(), static_cast<int>(std::ceil(kMaxLength * sr)) + 1);
+        fEngine.configure(fSetups.get(), static_cast<int>(std::ceil(kMaxLength * sr)) + lookAheadSamples(sr) + 1);
+        fLatency = SpectroliteConv::kHeadBlock + lookAheadSamples(sr);
+        setLatency(static_cast<uint32_t>(fLatency));
         fMaxPre = static_cast<long>(std::ceil(kMaxPreDelay * sr));
         size_t size = 1;
-        while (size < static_cast<size_t>(fMaxPre) + SpectroliteConv::kHeadBlock + kChunk + 2)
+        while (size < static_cast<size_t>(fMaxPre) + static_cast<size_t>(fLatency) + kChunk + 2)
             size *= 2;
         for (int ch = 0; ch < 2; ++ch)
             fRing[ch].assign(size, 0.0f);
@@ -701,7 +704,7 @@ private:
     std::vector<float> fRing[2];   // the inputs, for the pre-delay and the dry signal
     size_t fRingMask = 0, fWrite = 0;
     long fMaxPre = 0;              // samples
-    int fLatency = SpectroliteConv::kHeadBlock;   // samples, reported to the host
+    int fLatency = SpectroliteConv::kHeadBlock;   // samples, reported to the host (+ the look-ahead)
     int fPreCur = 0, fPreNext = 0, fPreLeft = 0, fPreFade = 1;   // pre-delay, crossfade between two taps
     Butterworth fLowCut, fHighCut;
     float fMeterIn = 0.0f, fMeterWet = 0.0f, fMeterOut = 0.0f;

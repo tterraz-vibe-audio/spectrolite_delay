@@ -6,6 +6,8 @@
  *
  *   clap_check PLUGIN.clap
  *
+ * The settings are given, then 2 s of silence played in real time (the response rebuilt by the
+ * thread of the plugin and crossfaded), then the impulse.
  * Cases: defaults; curves loaded as a project does (before activation) and saved again; curves
  * and parameters changed while running (rebuilt by the thread of the plugin, crossfaded); Sync on
  * the tempo of the host; Sync on Tempo without host tempo; pre-delay, free and on the tempo;
@@ -145,10 +147,15 @@ public:
         process(plugin, c, first, l, r, ol, orr, t);
         if (!c.runningCurves.empty() && !loadCurves(plugin, st, c.runningCurves))
             return -1.0;
-        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        // in real time, as a host plays: the thread of the plugin builds the response meanwhile (run
+        // faster, a loaded processor could leave it unbuilt when the impulse comes)
         EventList none;
+        const auto start = std::chrono::steady_clock::now();
         while (t < static_cast<long>(2.0 * kRate))
+        {
             process(plugin, c, none, l, r, ol, orr, t);
+            std::this_thread::sleep_until(start + std::chrono::microseconds(static_cast<long long>(t * 1e6 / kRate)));
+        }
 
         // the impulse, and the expected response
         float pv[kParamCount];
@@ -164,7 +171,7 @@ public:
         const bool pingPong = pv[kParamPingPong] > 0.5f;
         const long pre = std::lround(SpectroliteLaw::preDelay(pv, c.hostBpm) * kRate);
         const long kept = static_cast<long>(std::min<size_t>(resp.h.size(), static_cast<size_t>(3.0 * kRate)));
-        const long n = kept + pre + latency;
+        const long n = kept + pre + latency;   // (the look-ahead is part of the latency)
         std::vector<float> outL, outR;
         for (long k = 0; k < n; k += kBlock)
         {
@@ -179,7 +186,7 @@ public:
         double err = 0.0;
         for (long i = 0; i + latency < static_cast<long>(outL.size()) && i < kept + pre; ++i)
         {
-            const long j = i - pre;   // in the response
+            const long j = i - pre + lookAheadSamples(kRate);   // in the response (it starts late)
             const bool in = j >= 0 && j < static_cast<long>(resp.h.size());
             const double wantL = (in ? wg * (pingPong ? 0.5 * resp.h[j] : resp.h[j]) : 0.0) + (i == 0 ? dg : 0.0);
             const double wantR = in && pingPong ? wg * 0.5 * resp.h2[j] : 0.0;
@@ -289,7 +296,7 @@ int main(int argc, char** argv)
         spectrolite::DelayCurves want;
         want.fromString(curves.empty() ? nullptr : curves.c_str());
         const bool kept = saved.find(want.toString()) != std::string::npos;
-        const bool ok = err >= 0.0 && err < 2e-4 && latency == SpectroliteConv::kHeadBlock && kept;
+        const bool ok = err >= 0.0 && err < 2e-4 && latency == SpectroliteConv::kHeadBlock + lookAheadSamples(kRate) && kept;
         failures += ok ? 0 : 1;
         std::printf("%-44s %s (largest error %.2g, latency %d, curves saved: %s)\n", c.name, ok ? "ok" : "FAILED", err,
                     latency, kept ? "yes" : "NO");

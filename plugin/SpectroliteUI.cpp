@@ -31,6 +31,7 @@
  */
 
 #include "DistrhoUI.hpp"
+#include "Convolver.hpp"
 #include "SpectroliteParams.hpp"
 #include "SpectrolitePrefs.hpp"
 #include "SpectroliteUserPresets.hpp"
@@ -283,7 +284,8 @@ static const Zone kZones[kNumZones] = {
       "With PING-PONG, every other echo is on the right." },
     { kLengthInfo, "RESPONSE",
       "The delay is played as one impulse response computed from the curves, up to 30 s: echoes "
-      "longer than that fade out over its last seconds. Latency 256 samples, reported to the host." },
+      "longer than that fade out over its last seconds. Latency 256 samples + 5 ms, reported to the "
+      "host." },
     { kPreset, "PRESETS",
       "Click to choose a preset: factory presets, then yours (saved for all projects on this "
       "computer, curves included). Wheel: next / previous. A * means a setting or a curve was "
@@ -2544,7 +2546,9 @@ private:
             std::snprintf(b, sizeof(b), "cut at 30 s (%s needed), fading from %s", s0, s1);
         }
         label(r.x, r.y + 26, 9.5f, fLength.fadeStart >= 0.0 ? fT->gold : fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b, 0.2f);
-        label(r.x, r.y + 42, 9.5f, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, "latency 256 samples", 0.2f);
+        std::snprintf(b, sizeof(b), "latency %d samples (%.1f ms)", SpectroliteConv::kHeadBlock + lookAheadSamples(sampleRate()),
+                      1e3 * (SpectroliteConv::kHeadBlock + lookAheadSamples(sampleRate())) / sampleRate());
+        label(r.x, r.y + 42, 9.5f, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, b, 0.2f);
     }
 
 

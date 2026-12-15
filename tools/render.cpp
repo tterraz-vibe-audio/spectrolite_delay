@@ -18,7 +18,8 @@
  *   -p MS         pre-delay before all the echoes, whole samples (default 0)
  *   -P            ping-pong: input summed to mono, even echoes left, odd ones right (with -i:
  *                 a stereo file, the even response left and the odd one right)
- *   -a MS         look-ahead: the response later by MS (whole samples), the dry sound too (default 0)
+ *   -a MS         look-ahead: the response later by MS (whole samples), the dry sound too (default 5,
+ *                 as the plugin; with -i, the response keeps it)
  * Output: 32-bit float WAV, stereo (mono with -i, without -P), latency removed.  Prints the time to build the
  * response, its length (natural and kept), the peak of the output.
  * Input: WAV PCM 16, 24, 32 bits or float 32, 64 bits, one or two channels.
@@ -27,7 +28,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "Convolver.hpp"
-#include "DelayIR.hpp"
+#include "SpectroliteParams.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -153,7 +154,7 @@ static void usage()
 int main(int argc, char** argv)
 {
     Settings s;
-    double mix = 0.5, aheadMs = 0.0, preMs = 0.0;
+    double mix = 0.5, aheadMs = 1e3 * kLookAhead, preMs = 0.0;
     bool impulse = false;
     std::vector<const char*> files;
     for (int a = 1; a < argc; ++a)
