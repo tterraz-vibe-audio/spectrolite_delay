@@ -15,7 +15,11 @@
 #define DISTRHO_PLUGIN_BRAND_ID  Spcl
 #define DISTRHO_PLUGIN_UNIQUE_ID SpDl
 
-#define DISTRHO_PLUGIN_HAS_UI        0   // step 2a: DSP only; the curve editor comes with step 2b
+#define DISTRHO_PLUGIN_HAS_UI        1
+#define DISTRHO_UI_USE_NANOVG        1
+#define DISTRHO_UI_USER_RESIZABLE    1
+#define DISTRHO_UI_DEFAULT_WIDTH     1200
+#define DISTRHO_UI_DEFAULT_HEIGHT    760
 #define DISTRHO_PLUGIN_IS_RT_SAFE    1
 #define DISTRHO_PLUGIN_NUM_INPUTS    2
 #define DISTRHO_PLUGIN_NUM_OUTPUTS   2

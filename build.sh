@@ -26,6 +26,13 @@ echo "== Response and convolution tests, options of the plugin (-O3 -ffast-math,
 $RUN gcc $FAST -c plugin/pffft/pffft.c -o build/pffft_fast.o
 $RUN g++ $FAST -std=gnu++11 $WARN -Iplugin tests/test_ir.cpp build/pffft_fast.o -o build/test_ir_fast -lpthread
 $RUN ./build/test_ir_fast $BENCH_ARG
+echo "== Preferences and user presets tests (in an empty temporary home)"
+$RUN g++ -O2 -std=gnu++11 $WARN -Iplugin tests/test_prefs.cpp -o build/test_prefs
+$RUN g++ -O2 -std=gnu++11 $WARN -Iplugin tests/test_user_presets.cpp -o build/test_user_presets
+PREFS_HOME=$(mktemp -d)
+env -u XDG_CONFIG_HOME HOME="$PREFS_HOME" $RUN ./build/test_prefs
+env -u XDG_CONFIG_HOME HOME="$PREFS_HOME" $RUN ./build/test_user_presets
+rm -r "${PREFS_HOME:?}"
 
 echo "== Tools"
 $RUN g++ -O2 -std=gnu++17 $WARN -Iplugin tools/render.cpp build/pffft.o -o build/render -lpthread

@@ -7,11 +7,17 @@ LV2 Linux, GPL 3. Étude et décisions : `../ETUDE_DELAY_SPECTRAL.md` (S-D1 à S
 
 - **Étape 1 faite** (2026-12-15) : moteur, tests, rendu hors ligne ; rendus jugés « très bons » par
   l'utilisateur, choix validés. Rien de publié, pas de distant.
-- **Étape 2a faite** (2026-12-15) : greffon DPF **sans interface** (`DISTRHO_PLUGIN_HAS_UI 0`), VST3/CLAP
-  Windows et Linux, LV2 Linux ; validateur VST3 47/47 Linux et Windows (deux messages « bypass parameter
-  not correctly set » : assertions de DPF sans échec, à revoir avec l'interface) ; contrôle de bout en bout
-  `build/clap_check` (6 cas, sortie = réponse calculée à 1e-7 près).
-- Étape 2b (éditeur de courbes, spectrogramme, préréglages à l'oreille) : à faire.
+- **Étape 2a faite** (2026-12-15) : greffon DPF VST3/CLAP Windows et Linux, LV2 Linux ; contrôle de bout en
+  bout `build/clap_check` (6 cas, sortie = réponse calculée à 1e-7 près).
+- **Étape 2b faite en premier jet** (2026-12-15) : interface 1200 × 760 (redimensionnable) : éditeur des trois
+  courbes DELAY | FEEDBACK | LEVEL sur la fréquence (log), courbe entendue en pointillé (SMOOTH, GRID), valeurs à
+  la fréquence sous la souris, carte des échos (temps × fréquence, calculée à partir des profils, sans FFT),
+  longueur de la réponse, réglages, vu-mètres, préréglages d'usine et de l'utilisateur (courbes comprises), A/B
+  (courbes comprises, état `ab`), RANDOM (courbes tirées), thèmes SCHILLER (sombre) | FROST (clair), Bypass.
+  Validateur VST3 47/47 Linux et Windows (les messages « bypass » de l'étape 2a ont disparu avec l'interface ;
+  reste l'assertion `outparamsptr` de DPF, sans échec, comme Thumpsten). Captures `build/captures/` (non
+  suivi). **Non essayée dans un vrai hôte** (souris, saisie au clavier, menus, redimensionnement).
+- Reste : écoute et essai dans un hôte, préréglages à l'oreille, manuels, installateur, dépôt GitHub.
 
 ## Fichiers
 
@@ -27,7 +33,11 @@ LV2 Linux, GPL 3. Étude et décisions : `../ETUDE_DELAY_SPECTRAL.md` (S-D1 à S
 | `plugin/SpectroliteParams.hpp` | paramètres, états (`ab`, `curves`), préréglages d'usine (paramètres + courbes), `SpectroliteLaw::settings` |
 | `plugin/SpectrolitePlugin.cpp` | DSP du greffon (fil de construction et fondu de Noise Padifier, tempo de l'hôte pour Sync) |
 | `tools/clap_check.cpp` | hôte CLAP minimal : sortie du greffon contre la réponse calculée (défauts, courbes d'un projet ou changées en marche, Sync au tempo de l'hôte ou à Tempo) |
-| `tools/validate_vst3.sh` | validateur VST3 (SDK déjà dans `../noise_padifier_vst3/build/vst3val`) |
+| `plugin/SpectroliteUI.cpp` | interface (NanoVG) : structure de celle de Noise Padifier, éditeur de courbes de Thumpsten ; tout est décrit en tête du fichier |
+| `plugin/SpectrolitePrefs.hpp`, `plugin/SpectroliteUserPresets.hpp` | thème (préférence de l'utilisateur), préréglages de l'utilisateur (`~/.config/spectrolite/presets/`, clé `curves`) |
+| `tests/test_prefs.cpp`, `tests/test_user_presets.cpp` | 7 + 22 contrôles (courbes à 32 points relues exactement, locale à virgule) |
+| `tools/capture_ui.sh` | capture de la version autonome sous Wine (drapeaux `SPECTROLITE_UI_DEMO*`, ci-dessous) |
+| `tools/validate_vst3.sh` | validateur VST3 (SDK et validateurs déjà construits dans `../noise_padifier_vst3/build/vst3val`) |
 | `build.sh` | tests (options strictes puis celles de DPF), outil ; `BENCH=1`, `CPUS=0` (taskset) |
 
 ## Choix faits à l'implémentation (validés par l'utilisateur le 2026-12-15)
@@ -65,7 +75,13 @@ tempo (crans de 1/16), Long highs, Laser ; `pluck/` : les mêmes sur la phrase d
 
 ## Pour reprendre
 
-- Étape 2b : interface (éditeur de courbes de Thumpsten sur un axe en fréquence log, trois courbes
-  DELAY | FEEDBACK | LEVEL, spectrogramme de la réponse, réglages, vu-mètres, préréglages, A/B, RANDOM,
-  thème), préréglages à l'oreille.
-- Construction en plusieurs fils si 0,2 s gêne pendant qu'on dessine (à mesurer dans l'hôte).
+- Essai dans un vrai hôte : glisser des points, tension, double-clic, clic droit, saisie d'une valeur,
+  menus (BEATS, GRID, préréglages, enregistrement), A/B, RANDOM, redimensionnement ; reconstruction de la
+  réponse pendant qu'on glisse un point (jusqu'à 0,2 s à 30 s : à juger à l'oreille, sinon construction
+  en plusieurs fils).
+- Préréglages à l'oreille ; manuels FR/EN, `README.md`, installateur, logo, dépôt GitHub (accord).
+- Captures : version autonome Windows `make -j1 -C plugin jack BUILD_DIR_SUFFIX=-demo
+  DPF_TARGET_DIR=../build-demo/bin` + variables MinGW de `build.sh` +
+  `CXXFLAGS="-DSPECTROLITE_UI_DEMO=-1 -DSPECTROLITE_UI_DEMO_THEME=<0|1> -DSPECTROLITE_UI_DEMO_PRESET=<n>
+  -DSPECTROLITE_UI_DEMO_CURVE=<0|1|2>"`, puis `tools/capture_ui.sh build-demo/bin/spectrolite_delay.exe
+  build/captures/<nom>.png` (la fenêtre s'ouvre sur l'écran ; la bulle suit la vraie souris).

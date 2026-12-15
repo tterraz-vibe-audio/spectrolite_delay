@@ -1,0 +1,2802 @@
+/*
+ * Spectrolite Delay - user interface (DPF / NanoVG).
+ *
+ * Copyright (C) 2026 Spectrolite authors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Everything is drawn in a logical 1200 x 760 space, scaled to the window size (resizable,
+ * aspect ratio kept).  Taken from Noise Padifier (header, presets, A / B, themes, knobs, lists,
+ * tooltips) and Thumpsten (drawn curves).
+ *   1 CURVES (left): the curves drawn over the frequency (log, 20 Hz - 20 kHz), DELAY | FEEDBACK |
+ *     LEVEL chosen at the top, the other two drawn thin; drag a point (Shift: fine), drag the small
+ *     diamond of a segment for its tension, double-click to add a point, double-click or
+ *     right-click a point to remove it, double-click an end: the curve flat at its default.  The
+ *     curve heard (smoothed by SMOOTH, delays rounded by GRID) is drawn dashed.  Below, the values
+ *     at the frequency under the mouse.  The curves are the state "curves" (Curve.hpp), part of
+ *     the presets and of the A / B sets.
+ *   2 TIME: SYNC, RANGE (ms) or BEATS, GRID, TEMPO (Sync without host tempo), SMOOTH.
+ *   3 OUTPUT: mix, output, low cut, high cut, width.
+ *   below: the echoes (time against frequency: each echo n at (n + 1) tau(f), level a g^n, down
+ *   to -48 dB; an image made again only when the settings or the theme change), the length of the
+ *   response, the meters.
+ * Knobs: drag vertically (Shift = fine), mouse wheel, double-click or Ctrl+click = default,
+ * right-click = type a value (Enter / Escape).  Lists: click, wheel.  Every control has a tooltip.
+ * A / B: two sets of settings to compare, curves included (header: A | B, copy to the other); the
+ * inactive one is saved with the project (DPF state "ab").
+ * Presets: drop-down list in the header, factory presets then the presets saved by the user
+ * (SpectroliteUserPresets.hpp, curves included).
+ * Two themes, Schiller (dark: the play of colours of labradorite) and Frost (light), switched in
+ * the header; a preference of the user (SpectrolitePrefs.hpp), not saved with the project.
+ * RANDOM: every setting but Bypass, Tempo and Output, and the three curves, drawn at random.
+ */
+
+#include "DistrhoUI.hpp"
+#include "SpectroliteParams.hpp"
+#include "SpectrolitePrefs.hpp"
+#include "SpectroliteUserPresets.hpp"
+
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <locale>
+#include <random>
+#include <sstream>
+#include <string>
+#include <vector>
+
+START_NAMESPACE_DISTRHO
+
+using DGL_NAMESPACE::Color;
+using spectrolite::Curve;
+using spectrolite::DelayCurves;
+
+static const float kW = 1200.0f;
+static const float kH = 760.0f;
+static const float kPi = 3.14159265358979f;
+static const float kArcStart = 0.75f * kPi;
+static const float kArcSweep = 1.5f * kPi;
+
+// ------------------------------------------------------------------------------------------------
+// Themes: every colour of the interface.  Schiller (dark: blue-grey stone with the blue, teal and
+// gold flashes of labradorite) and Frost (light: pale blue-grey, deep blue and amber accents).
+
+struct Theme {
+    // background, header, panels
+    Color bg0, bg1, bgGlow, header0, header1, headerLine, panel0, panel1, panelEdge, panelShadow, divider;
+    // text: normal, secondary, faint, on an accent fill
+    Color text, dim, faint, onAccent;
+    // accents: lavender (hot), amber (gold), dark violet (deep)
+    Color hot, gold, deep, arrow, brandGlow;
+    // buttons, LEDs, segmented selectors, recessed wells
+    Color btnOn0, btnOn1, btnOff0, btnOff1, btnOnEdge, ledGlow, ledGlowEnd, ledOn, ledOff;
+    Color well, plot, deepWell, hoverEdge, sel0, sel1;
+    // knobs
+    Color knobShadow, knob0, knob1, knobIn0, knobIn1, knobEdge, arcGlow, arcGlowActive, pointerGlow, pointer;
+    // plots, meters
+    Color grid, gridZero, curveGlow, tone, meterEdge;
+    // tooltip; label of the Bypass button when bypassed
+    Color tipBg, tipEdge, bypassText;
+    // levels of the time-frequency map above the plot colour (-32, -16, 0 dB), also the meters
+    Color map1, map2, map3;
+    // sheen of the panels and header: diagonal sheen0 -> sheen1, glint sheen2 from the top left
+    // (all transparent: none)
+    Color sheen0, sheen1, sheen2;
+};
+
+static Color transparent(const Color& c)
+{
+    Color t(c);
+    t.alpha = 0.0f;
+    return t;
+}
+
+static const Theme kThemes[SpectrolitePrefs::kThemeCount] = {
+    {   // Schiller
+        Color(10, 13, 17), Color(24, 30, 37), Color(80, 170, 210, 0.14f), Color(28, 34, 42), Color(13, 16, 21),
+        Color(Color(110, 200, 230), Color(0, 0, 0), 0.35f),
+        Color(28, 34, 42), Color(20, 25, 32), Color(58, 70, 84), Color(0, 0, 0, 0.55f), Color(58, 70, 84, 0.7f),
+        Color(226, 234, 240), Color(142, 156, 168), Color(94, 108, 122), Color(245, 252, 255),
+        Color(110, 200, 230), Color(236, 198, 96), Color(34, 74, 130), Color(110, 200, 230, 0.7f),
+        Color(110, 200, 230, 0.6f),
+        Color(52, 130, 170), Color(28, 78, 118), Color(36, 44, 54), Color(24, 30, 37), Color(110, 200, 230, 0.8f),
+        Color(140, 220, 245, 0.8f), Color(140, 220, 245, 0.0f), Color(225, 246, 255), Color(50, 60, 72),
+        Color(14, 18, 23), Color(11, 14, 18), Color(8, 10, 13), Color(110, 200, 230, 0.6f),
+        Color(62, 146, 186), Color(32, 86, 128),
+        Color(0, 0, 0, 0.7f), Color(80, 94, 108), Color(28, 34, 42), Color(70, 84, 98), Color(24, 30, 37),
+        Color(0, 0, 0, 0.6f), Color(110, 200, 230, 0.18f), Color(110, 200, 230, 0.30f), Color(110, 200, 230, 0.35f),
+        Color(220, 244, 255),
+        Color(66, 80, 96, 0.6f), Color(110, 128, 146, 0.8f), Color(236, 198, 96, 0.22f), Color(110, 200, 230),
+        Color(50, 62, 76),
+        Color(8, 10, 13, 0.95f), Color(110, 200, 230, 0.6f), Color(236, 198, 96),
+        Color(34, 74, 130), Color(90, 190, 200), Color(236, 198, 96),
+        Color(70, 200, 180, 0.035f), Color(120, 90, 220, 0.03f), Color(240, 200, 100, 0.04f),
+    },
+    {   // Frost
+        Color(212, 222, 230), Color(234, 240, 245), Color(90, 170, 220, 0.18f), Color(249, 251, 253),
+        Color(232, 239, 245), Color(40, 110, 170, 0.5f),
+        Color(252, 253, 255), Color(238, 243, 248), Color(196, 208, 220), Color(30, 60, 100, 0.14f),
+        Color(196, 208, 220, 0.8f),
+        Color(26, 36, 48), Color(86, 102, 120), Color(136, 150, 166), Color(255, 255, 255),
+        Color(30, 110, 170), Color(190, 120, 30), Color(24, 64, 120), Color(30, 110, 170, 0.75f),
+        Color(60, 150, 220, 0.28f),
+        Color(50, 140, 200), Color(28, 96, 160), Color(252, 253, 255), Color(236, 241, 246),
+        Color(30, 110, 170, 0.9f),
+        Color(60, 170, 240, 0.55f), Color(60, 170, 240, 0.0f), Color(40, 140, 220), Color(190, 200, 212),
+        Color(232, 238, 244), Color(246, 249, 252), Color(220, 228, 236), Color(30, 110, 170, 0.7f),
+        Color(50, 140, 200), Color(28, 96, 160),
+        Color(20, 50, 90, 0.26f), Color(255, 255, 255), Color(222, 230, 238), Color(252, 253, 255),
+        Color(232, 238, 244),
+        Color(90, 110, 140, 0.4f), Color(30, 110, 170, 0.12f), Color(30, 110, 170, 0.22f), Color(30, 110, 170, 0.18f),
+        Color(24, 90, 150),
+        Color(130, 150, 175, 0.35f), Color(100, 120, 150, 0.7f), Color(220, 150, 60, 0.16f), Color(30, 110, 170),
+        Color(196, 208, 220),
+        Color(254, 255, 255, 0.97f), Color(30, 110, 170, 0.6f), Color(255, 236, 210),
+        Color(190, 214, 240), Color(60, 150, 210), Color(220, 150, 50),
+        Color(80, 200, 190, 0.08f), Color(150, 120, 240, 0.07f), Color(250, 210, 120, 0.10f),
+    },
+};
+
+static const char* const kThemeNames[SpectrolitePrefs::kThemeCount] = { "SCHILLER", "FROST" };
+
+// ------------------------------------------------------------------------------------------------
+// Layout
+
+struct Rect {
+    float x, y, w, h;
+    bool contains(const float px, const float py) const
+    {
+        return px >= x && px <= x + w && py >= y && py <= y + h;
+    }
+};
+
+
+// sections
+static const Rect kSecCurves = { 20, 70, 760, 400 };    // 1 CURVES
+static const Rect kSecTime   = { 790, 70, 390, 216 };   // 2 TIME
+static const Rect kSecOut    = { 790, 296, 390, 174 };  // 3 OUTPUT
+static const Rect kBottom    = { 20, 480, 1160, 268 };
+static const Rect kCurveSel  = { 330, 76, 300, 22 };    // DELAY | FEEDBACK | LEVEL
+static const Rect kPlot      = { 84, 112, 676, 300 };   // the curves
+static const Rect kReadout   = { 40, 432, 720, 30 };    // values under the mouse
+static const Rect kSync      = { 806, 121, 56, 22 };
+static const Rect kTimeInfo  = { 960, 206, 210, 64 };   // tempo and delays
+static const Rect kMap       = { 150, 494, 700, 222 };  // the echoes
+static const Rect kLengthInfo = { 880, 494, 290, 56 };  // length of the response
+
+enum { kKnobRange = 0, kKnobTempo, kKnobSmooth, kKnobMix, kKnobOutput, kKnobLowCut, kKnobHighCut, kKnobWidth,
+       kNumKnobs };
+
+// a round knob
+struct KnobDef {
+    int param;
+    float cx, cy, r;
+    const char* label;
+    const char* help;
+};
+
+static const KnobDef kKnobs[kNumKnobs] = {
+    { kParamRange,   912.0f, 132.0f, 22.0f, "RANGE",
+      "Delay at the top of the DELAY curve, free (without SYNC): 10 ms to 4 s. Short ranges (under "
+      "50 ms) give dispersion, the zap of a kick or a laser; long ones, echoes." },
+    { kParamTempo,  1140.0f, 132.0f, 18.0f, "TEMPO",
+      "Tempo of the delays with SYNC when the host gives none (a standalone or a stopped host may "
+      "not); the host's tempo wins when there is one." },
+    { kParamSmooth,  912.0f, 230.0f, 18.0f, "SMOOTH",
+      "Smooths the three curves over the frequency (Gaussian, in octaves): steep edges ring in time "
+      "and steep delay curves give chirps; with SYNC, the bands of the GRID are joined by glides. "
+      "0: the curves as drawn." },
+    { kParamMix,     840.0f, 370.0f, 20.0f, "MIX",
+      "Dry / delay, equal power (delay sin, dry cos of 90 degrees x mix). At 100 %: the delay only "
+      "(for a send, or dispersion)." },
+    { kParamOutput,  910.0f, 370.0f, 20.0f, "OUTPUT",
+      "Gain of the whole output. Dispersion realigns the phases of a kick and can raise its peak "
+      "(+5 dB on the Dispersion zap preset)." },
+    { kParamLowCut,  980.0f, 370.0f, 20.0f, "LOW CUT",
+      "High-pass on the delay only (12 dB / octave). At the minimum: off." },
+    { kParamHighCut, 1050.0f, 370.0f, 20.0f, "HIGH CUT",
+      "Low-pass on the delay only (12 dB / octave). At the maximum: off." },
+    { kParamWidth,  1120.0f, 370.0f, 20.0f, "WIDTH",
+      "Stereo width of the delay: 0 % mono, 100 % as it comes, 200 % side doubled." },
+};
+
+// settings with a few named values: a box that opens a list (instead of a knob)
+struct ListDef {
+    int param;
+    Rect box;
+    const char* label;
+    const char* help;
+};
+
+enum { kListBeats = 0, kListGrid, kNumLists };
+
+static const ListDef kLists[kNumLists] = {
+    { kParamBeats, { 966, 120, 58, 24 }, "BEATS",
+      "Delay at the top of the DELAY curve with SYNC, in beats (quarter notes) of the tempo. Click: "
+      "the list; wheel: next / previous." },
+    { kParamGrid,  { 1040, 120, 58, 24 }, "GRID",
+      "With SYNC, every delay is rounded to this note value (T: triplet); off: delays free in "
+      "beats. SMOOTH joins the steps by glides." },
+};
+
+static const float kListRowH = 19.0f;
+
+static const Rect kPreset  = { 576, 16, 220, 26 };     // drop-down box; the list opens below it
+static const Rect kAB      = { 804, 17, 50, 24 };      // A | B
+static const Rect kCopy    = { 858, 17, 34, 24 };      // copy the current set to the other
+static const float kMenuItemH = 22.0f;     // preset list: item
+static const float kMenuHeaderH = 20.0f;   // section title (FACTORY, USER)
+static const float kMenuDividerH = 9.0f;   // line before "Save current settings..."
+
+// rows of the preset list
+enum { kRowHeader = 0, kRowFactory, kRowUser, kRowNone, kRowDivider, kRowSave };
+
+struct MenuRow {
+    int kind;
+    int index;    // factory preset, saved preset (in fUserNames) or section (0 factory, 1 user)
+    float y, h;   // y from the top of the list content
+};
+static const Rect kTheme   = { 900, 17, 90, 24 };
+static const Rect kRandom  = { 998, 17, 60, 24 };      // every preset setting drawn at random
+static const Rect kBypass  = { 1066, 14, 114, 30 };
+
+// meters: three horizontal bars in the bottom panel, under the length of the response
+static const float kMeterX = 930.0f, kMeterW = 190.0f, kMeterH = 9.0f;
+static const float kMeterY[3] = { 600.0f, 618.0f, 636.0f };   // IN, DELAY, OUT
+
+// hover zones with a tooltip (knobs are handled separately)
+enum {
+    kZoneCurveSel = 0, kZonePlot, kZoneReadout, kZoneSync, kZoneTimeInfo, kZoneMap, kZoneLengthInfo, kZonePreset,
+    kZoneBypass, kZoneTheme, kZoneAB, kZoneCopy, kZoneIn, kZoneWet, kZoneOut, kZoneRandom, kNumZones
+};
+
+struct Zone {
+    Rect r;
+    const char* title;
+    const char* help;
+};
+
+static const Zone kZones[kNumZones] = {
+    { kCurveSel, "CURVE",
+      "The curve to draw: DELAY of the echoes, FEEDBACK (how much of each echo comes back, so how "
+      "long they go on), LEVEL of the echoes. The other two are drawn thin." },
+    { kPlot, "CURVES",
+      "Drag a point (Shift: fine); drag a diamond: tension of the segment; double-click: add a point; "
+      "double-click or right-click a point: remove it; double-click an end: the curve flat. Dashed: "
+      "the curve heard (SMOOTH, GRID). A change rebuilds the delay, heard after a short crossfade." },
+    { kReadout, "AT THIS FREQUENCY",
+      "Delay, feedback and level heard at the frequency under the mouse, and how long its echoes "
+      "last (down to -60 dB)." },
+    { kSync, "SYNC",
+      "Delays in beats of the tempo (host, or TEMPO): BEATS at the top of the curve, rounded to the "
+      "GRID. Off: RANGE in milliseconds." },
+    { kTimeInfo, "TIME", "Tempo used and the range of the delays." },
+    { kMap, "ECHOES",
+      "Each echo against time (left to right) and frequency (bottom to top, 20 Hz to 20 kHz): the "
+      "first at the delay of its frequency, the next ones at twice, three times..., coloured by "
+      "level down to -48 dB. A steep delay curve gives sloping lines: chirps." },
+    { kLengthInfo, "RESPONSE",
+      "The delay is played as one impulse response computed from the curves, up to 30 s: echoes "
+      "longer than that fade out over its last seconds. Latency 256 samples, reported to the host." },
+    { kPreset, "PRESETS",
+      "Click to choose a preset: factory presets, then yours (saved for all projects on this "
+      "computer, curves included). Wheel: next / previous. A * means a setting or a curve was "
+      "changed since it was loaded." },
+    { kBypass, "BYPASS",
+      "Passes the input unprocessed (delayed by the latency, crossfaded in 10 ms, no click)." },
+    { kTheme, "THEME",
+      "SCHILLER: dark. FROST: light. Kept for all instances and projects (a setting of this "
+      "computer, not of the project); other open windows change when reopened." },
+    { kAB, "A / B",
+      "Two sets of settings to compare, curves included: click A or B to switch. Both are saved "
+      "with the project." },
+    { kCopy, "COPY",
+      "Copies the current settings into the other set (A > B or B > A)." },
+    { { kMeterX - 46, kMeterY[0] - 7, kMeterW + 100, 16 }, "IN", "Input peak level, dBFS." },
+    { { kMeterX - 46, kMeterY[1] - 7, kMeterW + 100, 16 }, "DELAY",
+      "Peak level of the delay alone (after the filters and width, before the mix), dBFS." },
+    { { kMeterX - 46, kMeterY[2] - 7, kMeterW + 100, 16 }, "OUT", "Output peak level, dBFS." },
+    { kRandom, "RANDOM",
+      "Draws the three curves and every setting at random (Bypass, Tempo and Output kept). To come "
+      "back, copy to the other set (A>B) first." },
+};
+
+static const int kHoverZoneBase = 100;
+static const int kHoverListBase = 200;   // hover on the box of a list
+
+static const char* const kCurveNames[spectrolite::kCurveCount] = { "DELAY", "FEEDBACK", "LEVEL" };
+
+// ------------------------------------------------------------------------------------------------
+
+class SpectroliteUI : public UI
+{
+public:
+    SpectroliteUI()
+        : UI(DISTRHO_UI_DEFAULT_WIDTH, DISTRHO_UI_DEFAULT_HEIGHT, true)
+    {
+        for (int i = 0; i < kParamCount; ++i)
+            fValues[i] = kSpectroliteRanges[i].def;
+        for (int i = 0; i < kPresetParamCount; ++i)
+            fPresetValues[i] = kSpectrolitePresets[0].values[i];
+        loadSharedResources();
+        fFont = findFont(NANOVG_DEJAVU_SANS_TTF);
+#ifdef SPECTROLITE_UI_DEMO_THEME
+        fTheme = SPECTROLITE_UI_DEMO_THEME;   // screenshots: forced, never saved
+#else
+        fTheme = SpectrolitePrefs::loadTheme();
+#endif
+        fT = &kThemes[fTheme];
+        fLastPaint = std::chrono::steady_clock::now();
+#ifdef SPECTROLITE_UI_DEMO
+        // screenshots only (-DSPECTROLITE_UI_DEMO=<hover id> [-DSPECTROLITE_UI_DEMO_PRESET=<index>])
+        fHover = SPECTROLITE_UI_DEMO;
+        fValues[kParamMeterIn] = -9.5f;
+        fValues[kParamMeterWet] = -14.0f;
+        fValues[kParamMeterOut] = -8.2f;
+#endif
+    }
+
+protected:
+    // ------------------------------------------------------------------ host -> UI
+
+    void parameterChanged(const uint32_t index, const float value) override
+    {
+        if (index >= kParamCount || fValues[index] == value)
+            return;
+#ifdef SPECTROLITE_UI_DEMO
+        if (index >= static_cast<uint32_t>(kParamFirstOutput) && index != kParamTempoUsed)
+            return;   // keep the meters of the screenshot
+#endif
+        fValues[index] = value;
+        if (index < static_cast<uint32_t>(kParamFirstOutput) || index == kParamTempoUsed)
+            repaint();
+        else
+            fMetersChanged = true;
+    }
+
+    void stateChanged(const char* const key, const char* const value) override
+    {
+        if (std::strcmp(key, kStateKeys[kStateAB]) == 0)
+            readABState(value);
+        else if (std::strcmp(key, kStateKeys[kStateCurves]) == 0)
+        {
+            DelayCurves c;
+            c.fromString(value);
+            if (c != fCurves && fCurveDrag == kHitNone)
+            {
+                fCurves = c;
+                repaint();
+            }
+        }
+    }
+
+    void programLoaded(const uint32_t index) override
+    {
+        if (index < static_cast<uint32_t>(kSpectrolitePresetCount))
+        {
+            fPreset = static_cast<int>(index);
+            fPresetUser = false;
+            fPresetName = kSpectrolitePresets[index].name;
+            for (int i = 0; i < kPresetParamCount; ++i)
+                fValues[i] = fPresetValues[i] = kSpectrolitePresets[index].values[i];
+            fCurves.fromString(kSpectrolitePresets[index].curves);   // the DSP took them too
+            fPresetCurves = fCurves;
+            repaint();
+        }
+    }
+
+    void uiIdle() override
+    {
+#ifdef SPECTROLITE_UI_DEMO_PRESET
+        if (!fDemoPresetDone)
+        {
+            fDemoPresetDone = true;
+            applyPreset(SPECTROLITE_UI_DEMO_PRESET);
+        }
+#endif
+#ifdef SPECTROLITE_UI_DEMO_MENU
+        if (!fDemoMenuDone)
+        {
+            fDemoMenuDone = true;
+            openMenu();
+            fMenuHover = SPECTROLITE_UI_DEMO_MENU;
+        }
+#endif
+#ifdef SPECTROLITE_UI_DEMO_CURVE
+        if (!fDemoCurveDone)
+        {
+            fDemoCurveDone = true;
+            fCurveSel = SPECTROLITE_UI_DEMO_CURVE;
+            repaint();
+        }
+#endif
+        // meters: at most 30 repaints per second
+        const auto now = std::chrono::steady_clock::now();
+        if (!fMetersChanged || now - fLastPaint < std::chrono::milliseconds(33))
+            return;
+        fMetersChanged = false;
+        fLastPaint = now;
+        repaint();
+    }
+
+    // ------------------------------------------------------------------ drawing
+
+    void onNanoDisplay() override
+    {
+        const float s = scaleFactor();
+        save();
+        scale(s, s);
+
+        updateSettings();
+        drawBackground();
+        drawHeader();
+        drawCurvesSection();
+        drawTimeSection();
+        drawOutputSection();
+        drawBottom();
+        if (fMenuOpen)
+            drawPresetMenu();
+        else if (fList >= 0)
+            drawList(fList);
+        else if (fNaming)
+            drawNamingHint();
+        else if (fHover >= 0 && fDrag < 0 && fEdit < 0 && fCurveDrag == kHitNone)
+            drawTooltip(fHover);
+
+        restore();
+    }
+
+    // ------------------------------------------------------------------ mouse
+
+    bool onMouse(const MouseEvent& ev) override
+    {
+        const float s = scaleFactor();
+        const float x = static_cast<float>(ev.pos.getX()) / s;
+        const float y = static_cast<float>(ev.pos.getY()) / s;
+
+        if (!ev.press)
+        {
+            if (ev.button == kMouseButtonLeft && fDrag >= 0)
+            {
+                editParameter(kKnobs[fDrag].param, false);
+                fDrag = -1;
+                repaint();
+                return true;
+            }
+            if (ev.button == kMouseButtonLeft && fCurveDrag != kHitNone)
+            {
+                fCurveDrag = kHitNone;
+                repaint();
+                return true;
+            }
+            return false;
+        }
+
+        if (fEdit >= 0)
+            commitEdit(true);
+        if (fNaming)
+            cancelNaming();   // a click elsewhere cancels the name being typed
+
+        // open list: a click chooses an item; outside the list it closes it (and goes no further)
+        if (fMenuOpen)
+        {
+            menuClick(x, y, ev.button == kMouseButtonLeft);
+            return true;
+        }
+        if (fList >= 0)
+        {
+            const int row = listRowAt(fList, x, y);
+            const int l = fList;
+            closeList();
+            if (row >= 0 && ev.button == kMouseButtonLeft)
+                setOnce(kLists[l].param, static_cast<float>(row));
+            return true;
+        }
+        if (ev.button == kMouseButtonLeft)
+        {
+            const int l = listAt(x, y);
+            if (l >= 0)
+            {
+                openList(l);
+                return true;
+            }
+        }
+
+        if (curveMouse(x, y, ev))
+            return true;
+
+        const int k = knobAt(x, y);
+
+        if (ev.button == kMouseButtonRight)
+        {
+            if (k < 0)
+                return false;
+            fEdit = k;
+            formatNumber(kKnobs[k].param, fEditText, sizeof(fEditText));
+            fEditFresh = true;
+            repaint();
+            return true;
+        }
+
+        if (ev.button != kMouseButtonLeft)
+            return false;
+
+        if (kPreset.contains(x, y)) { openMenu(); return true; }
+        if (kAB.contains(x, y)) { switchSlot(static_cast<int>(segmentAt(kAB, x, 2))); return true; }
+        if (kCopy.contains(x, y)) { copySlot(); return true; }
+        if (kRandom.contains(x, y)) { randomize(); return true; }
+        if (kBypass.contains(x, y)) { toggle(kParamBypass); return true; }
+        if (kTheme.contains(x, y)) { setTheme(static_cast<int>(segmentAt(kTheme, x, SpectrolitePrefs::kThemeCount))); return true; }
+        if (kCurveSel.contains(x, y))
+        {
+            fCurveSel = static_cast<int>(segmentAt(kCurveSel, x, spectrolite::kCurveCount));
+            repaint();
+            return true;
+        }
+        if (kSync.contains(x, y)) { toggle(kParamSync); return true; }
+
+        if (k < 0)
+            return false;
+
+        const int p = kKnobs[k].param;
+        const bool doubleClick = k == fLastClickTarget && ev.time - fLastClickTime < 350;
+        fLastClickTarget = k;
+        fLastClickTime = ev.time;
+
+        if (doubleClick || (ev.mod & kModifierControl))
+        {
+            setOnce(p, defaultValue(p));
+            fLastClickTarget = -1;
+            return true;
+        }
+
+        fDrag = k;
+        fLastY = y;
+        editParameter(p, true);
+        repaint();
+        return true;
+    }
+
+    bool onMotion(const MotionEvent& ev) override
+    {
+        const float s = scaleFactor();
+        const float x = static_cast<float>(ev.pos.getX()) / s;
+        const float y = static_cast<float>(ev.pos.getY()) / s;
+
+        if (fList >= 0)
+        {
+            const int row = listRowAt(fList, x, y);
+            if (row != fListHover)
+            {
+                fListHover = row;
+                repaint();
+            }
+            return true;
+        }
+
+        if (fMenuOpen)
+        {
+            int row = rowAt(x, y);
+            if (row >= 0 && fRows[row].kind != kRowFactory && fRows[row].kind != kRowUser && fRows[row].kind != kRowSave)
+                row = -1;
+            const bool onCross = row >= 0 && fRows[row].kind == kRowUser && crossRect(rowRect(row)).contains(x, y);
+            if (row != fMenuHover || onCross != fMenuOnCross)
+            {
+                if (row != fMenuHover)
+                    fDeleteArmed = -1;
+                fMenuHover = row;
+                fMenuOnCross = onCross;
+                repaint();
+            }
+            return true;
+        }
+
+        if (fDrag >= 0)
+        {
+            const int p = kKnobs[fDrag].param;
+            const float pixels = (ev.mod & kModifierShift) ? 900.0f : 220.0f;
+            const float norm = toNorm(p, fValues[p]) + (fLastY - y) / pixels;
+            fLastY = y;
+            changeValue(p, fromNorm(p, norm));
+            return true;
+        }
+
+        if (fCurveDrag != kHitNone)
+        {
+            curveDrag(x, y, (ev.mod & kModifierShift) != 0);
+            fMouseU = plotU(x);
+            return true;
+        }
+
+        // the frequency under the mouse (readout), the handle under it
+        const float u = kPlot.contains(x, y) ? plotU(x) : -1.0f;
+        int index;
+        const int kind = curveHit(x, y, index);
+        bool changed = u != fMouseU || kind != fCurveHoverKind || index != fCurveHoverIndex;
+        fMouseU = u;
+        fCurveHoverKind = kind;
+        fCurveHoverIndex = index;
+
+        int h = knobAt(x, y);
+        if (h < 0 && listAt(x, y) >= 0)
+            h = kHoverListBase + listAt(x, y);
+        if (h < 0 && kind == kHitNone)
+            for (int z = 0; z < kNumZones; ++z)
+                if (kZones[z].r.contains(x, y))
+                {
+                    h = kHoverZoneBase + z;
+                    break;
+                }
+        if (h != fHover)
+        {
+            fHover = h;
+            changed = true;
+        }
+        if (changed)
+            repaint();
+        return false;
+    }
+
+    bool onScroll(const ScrollEvent& ev) override
+    {
+        const float s = scaleFactor();
+        const float x = static_cast<float>(ev.pos.getX()) / s, y = static_cast<float>(ev.pos.getY()) / s;
+        const float d = static_cast<float>(ev.delta.getY());
+        if (fMenuOpen)
+        {
+            // long list: scrolls
+            const float most = fMenuContentH - menuVisibleH();
+            if (most > 0.0f && d != 0.0f)
+            {
+                fMenuScroll = std::fmin(std::fmax(fMenuScroll - d * kMenuItemH, 0.0f), most);
+                fMenuHover = fDeleteArmed = -1;
+                repaint();
+            }
+            return true;
+        }
+        if (kPreset.contains(x, y) && !fNaming)
+        {
+            // wheel up: previous preset, down: next
+            if (d != 0.0f)
+                stepPreset(d > 0.0f ? -1 : 1);
+            return true;
+        }
+        if (fList >= 0)
+            return true;
+        const int l = listAt(x, y);
+        if (l >= 0)
+        {
+            // wheel up: previous value, down: next
+            if (d != 0.0f)
+                setOnce(kLists[l].param, static_cast<float>(std::min(std::max(listValue(l) + (d > 0.0f ? -1 : 1), 0),
+                                                                     listCount(l) - 1)));
+            return true;
+        }
+        const int k = knobAt(x, y);
+        if (k < 0)
+            return false;
+        const int p = kKnobs[k].param;
+        const float step = (ev.mod & kModifierShift) ? 0.005f : 0.025f;
+        setOnce(p, fromNorm(p, toNorm(p, fValues[p]) + d * step));
+        return true;
+    }
+
+    // ------------------------------------------------------------------ keyboard (value entry)
+
+    bool onKeyboard(const KeyboardEvent& ev) override
+    {
+        if (fMenuOpen && ev.press && ev.key == kKeyEscape)
+        {
+            closeMenu();
+            return true;
+        }
+        if (fList >= 0 && ev.press && ev.key == kKeyEscape)
+        {
+            closeList();
+            return true;
+        }
+        if (fNaming)
+        {
+            if (!ev.press)
+                return true;
+            if (ev.key == kKeyEnter)
+                commitNaming();
+            else if (ev.key == kKeyEscape)
+                cancelNaming();
+            else if ((ev.key == kKeyBackspace || ev.key == kKeyDelete) && !fNameText.empty())
+            {
+                fNameText.pop_back();
+                fNameError = false;
+                repaint();
+            }
+            return true;
+        }
+        if (fEdit < 0 || !ev.press)
+            return fEdit >= 0;
+        if (ev.key == kKeyEnter)
+            commitEdit(true);
+        else if (ev.key == kKeyEscape)
+            commitEdit(false);
+        else if (ev.key == kKeyBackspace || ev.key == kKeyDelete)
+        {
+            const size_t n = std::strlen(fEditText);
+            if (fEditFresh)
+                fEditText[0] = '\0';
+            else if (n > 0)
+                fEditText[n - 1] = '\0';
+            fEditFresh = false;
+            repaint();
+        }
+        return true;
+    }
+
+    bool onCharacterInput(const CharacterInputEvent& ev) override
+    {
+        if (fNaming)
+        {
+            // characters allowed in a preset name (SpectroliteUserPresets::validName)
+            const uint32_t c = ev.character;
+            if (c >= 32 && c <= 126 && std::strchr("<>:\"/\\|?*", static_cast<int>(c)) == nullptr
+                && fNameText.size() < SpectroliteUserPresets::kMaxNameLength)
+            {
+                fNameText.push_back(static_cast<char>(c));
+                fNameError = false;
+                repaint();
+            }
+            return true;
+        }
+        if (fEdit < 0)
+            return false;
+        char c = static_cast<char>(ev.character);
+        if (c == ',')
+            c = '.';
+        if ((c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+')
+        {
+            if (fEditFresh)
+                fEditText[0] = '\0';
+            fEditFresh = false;
+            const size_t n = std::strlen(fEditText);
+            if (n + 1 < sizeof(fEditText))
+            {
+                fEditText[n] = c;
+                fEditText[n + 1] = '\0';
+            }
+            repaint();
+        }
+        return true;
+    }
+
+private:
+    // ------------------------------------------------------------------ helpers
+
+    float scaleFactor() const { return static_cast<float>(getWidth()) / kW; }
+
+    double sampleRate() const { return getSampleRate() > 0.0 ? getSampleRate() : 48000.0; }
+
+    static float defaultValue(const int p) { return kSpectroliteRanges[p].def; }
+
+    static bool logarithmic(const int p) { return p == kParamRange || p == kParamLowCut || p == kParamHighCut; }
+
+    static bool whole(const int p) { return p == kParamSync || p == kParamBeats || p == kParamGrid; }
+
+    // knob position: range and filters logarithmic, the others linear
+    static float toNorm(const int p, const float v)
+    {
+        const SpectroliteRange& r = kSpectroliteRanges[p];
+        if (logarithmic(p))
+            return std::log(std::fmax(v, r.min) / r.min) / std::log(r.max / r.min);
+        return (v - r.min) / (r.max - r.min);
+    }
+
+    static float fromNorm(const int p, float n)
+    {
+        const SpectroliteRange& r = kSpectroliteRanges[p];
+        n = std::fmin(std::fmax(n, 0.0f), 1.0f);
+        if (logarithmic(p))
+            return r.min * std::pow(r.max / r.min, n);
+        const float v = r.min + n * (r.max - r.min);
+        return whole(p) ? std::round(v) : v;
+    }
+
+    static float clampValue(const int p, const float v)
+    {
+        const SpectroliteRange& r = kSpectroliteRanges[p];
+        return std::fmin(std::fmax(v, r.min), r.max);
+    }
+
+    static float segmentAt(const Rect& r, const float x, const int count)
+    {
+        const int i = static_cast<int>((x - r.x) / (r.w / count));
+        return static_cast<float>(i < 0 ? 0 : i >= count ? count - 1 : i);
+    }
+
+    void changeValue(const int p, const float v)
+    {
+        if (fValues[p] == v)
+            return;
+        fValues[p] = v;
+        setParameterValue(p, v);
+        repaint();
+    }
+
+    // one complete edit gesture
+    void setOnce(const int p, const float v)
+    {
+        editParameter(p, true);
+        changeValue(p, v);
+        editParameter(p, false);
+    }
+
+    void toggle(const int p) { setOnce(p, fValues[p] > 0.5f ? 0.0f : 1.0f); }
+
+    // interface only: no parameter, no effect on the sound; saved as a preference of the user
+    void setTheme(const int theme)
+    {
+        if (theme == fTheme)
+            return;
+        fTheme = theme;
+        fT = &kThemes[theme];
+#ifndef SPECTROLITE_UI_DEMO_THEME
+        SpectrolitePrefs::saveTheme(theme);
+#endif
+        repaint();
+    }
+
+
+    // ---- curves: sent to the DSP as the state "curves"
+
+    void setCurves(const DelayCurves& c)
+    {
+        if (c == fCurves)
+            return;
+        fCurves = c;
+        setState(kStateKeys[kStateCurves], c.toString().c_str());
+        repaint();
+    }
+
+    // ---- A / B: the active set is the live parameters and curves, the other one is kept here
+
+    void storeSlot(const int slot)
+    {
+        Slot& s = fSlots[slot];
+        for (int i = 0; i < kPresetParamCount; ++i)
+        {
+            s.values[i] = fValues[i];
+            s.presetValues[i] = fPresetValues[i];
+        }
+        s.curves = fCurves;
+        s.presetCurves = fPresetCurves;
+        s.preset = fPreset;
+        s.user = fPresetUser;
+        s.name = fPresetName;
+        s.set = true;
+    }
+
+    void switchSlot(const int slot)
+    {
+        if (slot == fSlot)
+            return;
+        storeSlot(fSlot);
+        fSlot = slot;
+        if (!fSlots[slot].set)
+            storeSlot(slot);   // first visit: starts as a copy of the other set
+        const Slot s = fSlots[slot];
+        loadValues(s.values);
+        setCurves(s.curves);
+        for (int i = 0; i < kPresetParamCount; ++i)
+            fPresetValues[i] = s.presetValues[i];
+        fPresetCurves = s.presetCurves;
+        fPreset = s.preset;
+        fPresetUser = s.user;
+        fPresetName = s.name;
+        writeABState();
+        repaint();
+    }
+
+    void copySlot()
+    {
+        storeSlot(1 - fSlot);
+        writeABState();
+        repaint();
+    }
+
+    // "slot=<0|1>;other=<values of the inactive set>;curves=<its curves>"
+    void writeABState()
+    {
+        const Slot& other = fSlots[1 - fSlot];
+        std::string text = "slot=" + std::to_string(fSlot) + ";other=";
+        for (int i = 0; i < kPresetParamCount; ++i)
+            text += (i ? "," : "") + SpectroliteUserPresets::number(other.set ? other.values[i] : fValues[i]);
+        text += ";curves=" + (other.set ? other.curves : fCurves).toString();
+        setState(kStateKeys[kStateAB], text.c_str());
+    }
+
+    void readABState(const char* const value)
+    {
+        const char* const slot = std::strstr(value, "slot=");
+        const char* const other = std::strstr(value, "other=");
+        const char* const curves = std::strstr(value, ";curves=");
+        if (slot == nullptr || other == nullptr || (slot[5] != '0' && slot[5] != '1'))
+            return;
+        const std::string list = curves ? std::string(other + 6, curves) : std::string(other + 6);
+        std::istringstream in(list);
+        in.imbue(std::locale::classic());
+        float values[kPresetParamCount];
+        for (int i = 0; i < kPresetParamCount; ++i)
+        {
+            float v;
+            if (!(in >> v) || !std::isfinite(v))
+                return;
+            values[i] = clampValue(i, v);
+            char comma = ',';
+            if (i + 1 < kPresetParamCount && (!(in >> comma) || comma != ','))
+                return;
+        }
+        DelayCurves c;
+        if (curves != nullptr)
+            c.fromString(curves + 8);
+        fSlot = slot[5] - '0';
+        Slot& s = fSlots[1 - fSlot];
+        for (int i = 0; i < kPresetParamCount; ++i)
+            s.values[i] = s.presetValues[i] = values[i];
+        s.curves = s.presetCurves = c;
+        s.preset = -1;
+        s.user = false;
+        s.name = fSlot == 0 ? "Set B" : "Set A";   // the preset of a saved set is not kept
+        s.set = true;
+        repaint();
+    }
+
+    // loads a set of values: one edit gesture per parameter, remembered to show the "*"
+    void loadValues(const float values[kPresetParamCount])
+    {
+        for (int i = 0; i < kPresetParamCount; ++i)
+        {
+            if (!isPresetParam(i))
+                continue;
+            setOnce(i, values[i]);
+            fPresetValues[i] = values[i];
+        }
+        repaint();
+    }
+
+    // RANDOM: every preset setting drawn uniformly over the travel of its knob (logarithmic ones
+
+    // RANDOM: every preset setting drawn uniformly over the travel of its knob (logarithmic ones too),
+    // lists one of their values; Bypass, Tempo and Output kept; the curves: 2 to 5 points each, delay
+    // anywhere, feedback up to 80 %, level -12 to +2 dB.  Shown as the preset "Random"
+    void randomize()
+    {
+        std::uniform_real_distribution<float> draw(0.0f, 1.0f);
+        float values[kPresetParamCount];
+        for (int i = 0; i < kPresetParamCount; ++i)
+        {
+            const SpectroliteRange& r = kSpectroliteRanges[i];
+            if (!isPresetParam(i) || i == kParamTempo || i == kParamOutput)
+                values[i] = fValues[i];
+            else if (whole(i))
+            {
+                std::uniform_int_distribution<int> pick(static_cast<int>(r.min), static_cast<int>(r.max));
+                values[i] = static_cast<float>(pick(fRandom));
+            }
+            else
+                values[i] = clampValue(i, fromNorm(i, draw(fRandom)));
+        }
+        DelayCurves c;
+        const float lo[spectrolite::kCurveCount] = { 0.0f, 0.0f, 48.0f / 66.0f };
+        const float hi[spectrolite::kCurveCount] = { 1.0f, 0.8f / static_cast<float>(spectrolite::kMaxFeedback),
+                                                     62.0f / 66.0f };
+        for (int k = 0; k < spectrolite::kCurveCount; ++k)
+        {
+            Curve& e = c.c[k];
+            const auto y = [&]() { return lo[k] + (hi[k] - lo[k]) * draw(fRandom); };
+            e = Curve(y());
+            e.y[1] = y();
+            std::uniform_int_distribution<int> inner(0, 3);
+            for (int n = inner(fRandom); n > 0; --n)
+                e.insert(0.05f + 0.9f * draw(fRandom), y());
+            for (int i = 0; i + 1 < e.count; ++i)
+                e.t[i] = draw(fRandom) < 0.5f ? 0.0f : 2.0f * draw(fRandom) - 1.0f;
+        }
+        loadValues(values);
+        setCurves(c);
+        fPresetCurves = c;
+        fPreset = -1;
+        fPresetUser = false;
+        fPresetName = "Random";
+    }
+
+    void applyPreset(const int index)
+    {
+        loadValues(kSpectrolitePresets[index].values);
+        DelayCurves c;
+        c.fromString(kSpectrolitePresets[index].curves);
+        setCurves(c);
+        fPresetCurves = c;
+        fPreset = index;
+        fPresetUser = false;
+        fPresetName = kSpectrolitePresets[index].name;
+    }
+
+    // a saved preset, read from its file now (it may have been changed by another instance)
+    void applyUserPreset(const std::string& name)
+    {
+        float values[kPresetParamCount];
+        DelayCurves c;
+        if (!SpectroliteUserPresets::load(name, values, c))
+            return;
+        loadValues(values);
+        setCurves(c);
+        fPresetCurves = c;
+        fPreset = -1;
+        fPresetUser = true;
+        fPresetName = name;
+    }
+
+    // next (+1) or previous (-1) preset, factory presets then saved ones, in a loop
+    void stepPreset(const int step)
+    {
+        fUserNames = SpectroliteUserPresets::list();
+        const int n = kSpectrolitePresetCount + static_cast<int>(fUserNames.size());
+        int pos = fPreset;
+        if (fPresetUser)
+        {
+            pos = kSpectrolitePresetCount - 1;   // deleted meanwhile: between the two sections
+            for (size_t j = 0; j < fUserNames.size(); ++j)
+                if (SpectroliteUserPresets::sameName(fUserNames[j], fPresetName))
+                    pos = kSpectrolitePresetCount + static_cast<int>(j);
+        }
+        pos = (pos + step + n) % n;
+        if (pos < kSpectrolitePresetCount)
+            applyPreset(pos);
+        else
+            applyUserPreset(fUserNames[pos - kSpectrolitePresetCount]);
+    }
+
+    bool isCurrentRow(const MenuRow& m) const
+    {
+        if (m.kind == kRowFactory)
+            return !fPresetUser && fPreset == m.index;
+        return m.kind == kRowUser && fPresetUser && SpectroliteUserPresets::sameName(fUserNames[m.index], fPresetName);
+    }
+
+    // ---- preset list: rows, read again from the folder each time the list opens
+
+    void buildRows()
+    {
+        fUserNames = SpectroliteUserPresets::list();
+        fRows.clear();
+        float y = 4.0f;
+        const auto add = [&](const int kind, const int index, const float h) {
+            fRows.push_back({ kind, index, y, h });
+            y += h;
+        };
+        add(kRowHeader, 0, kMenuHeaderH);
+        for (int i = 0; i < kSpectrolitePresetCount; ++i)
+            add(kRowFactory, i, kMenuItemH);
+        add(kRowHeader, 1, kMenuHeaderH + 10.0f);
+        if (fUserNames.empty())
+            add(kRowNone, 0, kMenuItemH);
+        for (size_t j = 0; j < fUserNames.size(); ++j)
+            add(kRowUser, static_cast<int>(j), kMenuItemH);
+        add(kRowDivider, 0, kMenuDividerH);
+        add(kRowSave, 0, kMenuItemH);
+        fMenuContentH = y + 4.0f;
+        fMenuScroll = std::fmin(fMenuScroll, std::fmax(fMenuContentH - menuVisibleH(), 0.0f));
+    }
+
+    static float menuTop() { return kPreset.y + kPreset.h + 4.0f; }
+
+    float menuVisibleH() const { return std::fmin(fMenuContentH, kH - menuTop() - 8.0f); }
+
+    Rect rowRect(const int i) const
+    {
+        return { kPreset.x, menuTop() + fRows[i].y - fMenuScroll, kPreset.w, fRows[i].h };
+    }
+
+    // cross that deletes a saved preset (on the right of its row)
+    static Rect crossRect(const Rect& r) { return { r.x + r.w - 26.0f, r.y, 26.0f, r.h }; }
+
+    int rowAt(const float x, const float y) const
+    {
+        const Rect list = { kPreset.x, menuTop(), kPreset.w, menuVisibleH() };
+        if (!list.contains(x, y))
+            return -1;
+        for (int i = 0; i < static_cast<int>(fRows.size()); ++i)
+            if (rowRect(i).contains(x, y))
+                return i;
+        return -1;
+    }
+
+    void openMenu()
+    {
+        fMenuScroll = 0.0f;
+        buildRows();
+        fMenuOpen = true;
+        fMenuHover = fDeleteArmed = -1;
+        fMenuOnCross = false;
+        repaint();
+    }
+
+    void closeMenu()
+    {
+        fMenuOpen = false;
+        fMenuHover = fDeleteArmed = -1;
+        repaint();
+    }
+
+    void menuClick(const float x, const float y, const bool left)
+    {
+        const int row = rowAt(x, y);
+        if (row < 0)
+        {
+            closeMenu();
+            return;
+        }
+        if (!left)
+            return;
+        const MenuRow m = fRows[row];
+        if (m.kind == kRowUser && crossRect(rowRect(row)).contains(x, y))
+        {
+            // first click arms, second click deletes (no undo)
+            if (fDeleteArmed == row)
+            {
+                SpectroliteUserPresets::erase(fUserNames[m.index]);
+                buildRows();
+                fDeleteArmed = fMenuHover = -1;
+            }
+            else
+                fDeleteArmed = row;
+            repaint();
+            return;
+        }
+        if (m.kind == kRowFactory)
+        {
+            closeMenu();
+            applyPreset(m.index);
+        }
+        else if (m.kind == kRowUser)
+        {
+            const std::string name = fUserNames[m.index];
+            closeMenu();
+            applyUserPreset(name);
+        }
+        else if (m.kind == kRowSave)
+        {
+            closeMenu();
+            startNaming();
+        }
+    }
+
+    // ---- saving: the name is typed in the preset box
+
+    void startNaming()
+    {
+        fUserNames = SpectroliteUserPresets::list();
+        fNaming = true;
+        fNameText = fPresetUser ? fPresetName : std::string();
+        fNameError = false;
+        repaint();
+    }
+
+    void cancelNaming()
+    {
+        fNaming = false;
+        repaint();
+    }
+
+    static std::string trimmed(const std::string& s)
+    {
+        const size_t a = s.find_first_not_of(' ');
+        if (a == std::string::npos)
+            return std::string();
+        return s.substr(a, s.find_last_not_of(' ') - a + 1);
+    }
+
+    void commitNaming()
+    {
+        const std::string name = trimmed(fNameText);
+        if (!SpectroliteUserPresets::validName(name) || SpectroliteUserPresets::isFactoryName(name))
+            return;   // the hint says why
+        float values[kPresetParamCount];
+        for (int i = 0; i < kPresetParamCount; ++i)
+            values[i] = fValues[i];
+        if (!SpectroliteUserPresets::save(name, values, fCurves))
+        {
+            fNameError = true;
+            repaint();
+            return;
+        }
+        for (int i = 0; i < kPresetParamCount; ++i)
+            fPresetValues[i] = values[i];
+        fPresetCurves = fCurves;
+        fNaming = false;
+        fPreset = -1;
+        fPresetUser = true;
+        fPresetName = name;
+        repaint();
+    }
+
+    // what Enter will do with the name typed; error: Enter does nothing
+    const char* namingHint(bool& error) const
+    {
+        const std::string name = trimmed(fNameText);
+        error = true;
+        if (fNameError)
+            return "Could not write the preset file (folder not writable).";
+        if (!name.empty() && SpectroliteUserPresets::isFactoryName(name))
+            return "This is the name of a factory preset: choose another one.";
+        if (!name.empty() && !SpectroliteUserPresets::validName(name))
+            return "Invalid name: no dot at the end, not CON, PRN, AUX, NUL, COM1 or LPT1.";
+        error = false;
+        if (name.empty())
+            return "Type a name. Enter: save. Esc: cancel.";
+        for (const std::string& other : fUserNames)
+            if (SpectroliteUserPresets::sameName(other, name))
+                return "Enter: replace your preset of this name. Esc: cancel.";
+        return "Enter: save (kept for all projects on this computer). Esc: cancel.";
+    }
+
+    bool presetModified() const
+    {
+        for (int i = 0; i < kPresetParamCount; ++i)
+            if (isPresetParam(i) && std::fabs(fValues[i] - fPresetValues[i]) > 1e-4f)
+                return true;
+        return fCurves != fPresetCurves;
+    }
+
+    void commitEdit(const bool apply)
+    {
+        if (fEdit < 0)
+            return;
+        if (apply && fEditText[0] != '\0')
+        {
+            char* end = nullptr;
+            const float v = std::strtof(fEditText, &end);
+            if (end != fEditText && std::isfinite(v))
+            {
+                const int p = kKnobs[fEdit].param;
+                setOnce(p, whole(p) ? std::round(clampValue(p, v)) : clampValue(p, v));
+            }
+        }
+        fEdit = -1;
+        repaint();
+    }
+
+    int knobAt(const float x, const float y) const
+    {
+        for (int i = 0; i < kNumKnobs; ++i)
+        {
+            const KnobDef& k = kKnobs[i];
+            const float dx = x - k.cx, dy = y - k.cy, r = k.r + 8.0f;
+            if (dx * dx + dy * dy <= r * r)
+                return i;
+        }
+        return -1;
+    }
+
+
+    // value typed with the keyboard: the number in the unit of the parameter
+    void formatNumber(const int p, char* buf, const size_t size) const
+    {
+        const float v = fValues[p];
+        const char* fmt = "%.0f";
+        if (p == kParamSmooth)
+            fmt = "%.2f";
+        else if (p == kParamOutput || p == kParamTempo)
+            fmt = "%.1f";
+        std::snprintf(buf, size, fmt, v);
+    }
+
+    static void frequencyText(const double hz, char* buf, const size_t size)
+    {
+        if (hz >= 1000.0)
+            std::snprintf(buf, size, "%.2f kHz", hz / 1000.0);
+        else
+            std::snprintf(buf, size, "%.0f Hz", hz);
+    }
+
+    static void secondsText(const double t, char* buf, const size_t size)
+    {
+        if (t <= 0.0)
+            std::snprintf(buf, size, "0");
+        else if (t < 0.01)
+            std::snprintf(buf, size, "%.1f ms", 1000.0 * t);
+        else if (t < 1.0)
+            std::snprintf(buf, size, "%.0f ms", 1000.0 * t);
+        else
+            std::snprintf(buf, size, "%.2f s", t);
+    }
+
+    // beats as a fraction when it is one of halves, thirds, quarters, sixths, eighths: "1 1/2"
+    static void beatsText(const double b, char* buf, const size_t size)
+    {
+        const double whole = std::floor(b + 1e-9);
+        const double frac = b - whole;
+        if (frac < 1e-6)
+        {
+            std::snprintf(buf, size, "%.0f", whole);
+            return;
+        }
+        for (const int d : { 2, 3, 4, 6, 8 })
+        {
+            const double n = frac * d;
+            if (std::fabs(n - std::round(n)) < 1e-6)
+            {
+                if (whole > 0.0)
+                    std::snprintf(buf, size, "%.0f %.0f/%d", whole, std::round(n), d);
+                else
+                    std::snprintf(buf, size, "%.0f/%d", std::round(n), d);
+                return;
+            }
+        }
+        std::snprintf(buf, size, "%.2f", b);
+    }
+
+    // short text under a knob; detail: the longer form of the tooltip title
+    void valueText(const int p, char* buf, const size_t size, const bool detail) const
+    {
+        const float v = fValues[p];
+        switch (p)
+        {
+        case kParamRange:  secondsText(v * 1e-3, buf, size); break;
+        case kParamSync:   std::snprintf(buf, size, "%s", v > 0.5f ? "on" : "off"); break;
+        case kParamBeats:
+            std::snprintf(buf, size, detail ? "%s beats" : "%s", kBeatNames[SpectroliteLaw::choice(v, kBeatCount)]);
+            break;
+        case kParamGrid:   std::snprintf(buf, size, "%s", kGridNames[SpectroliteLaw::choice(v, kGridCount)]); break;
+        case kParamTempo:  std::snprintf(buf, size, "%.1f BPM", v); break;
+        case kParamSmooth:
+            if (v <= 0.0f)
+                std::snprintf(buf, size, "off");
+            else
+                std::snprintf(buf, size, "%.2f oct", v);
+            break;
+        case kParamLowCut:
+            if (v <= kLowCutOff)
+                std::snprintf(buf, size, "off");
+            else
+                frequencyText(v, buf, size);
+            break;
+        case kParamHighCut:
+            if (v >= kHighCutOff)
+                std::snprintf(buf, size, "off");
+            else
+                frequencyText(v, buf, size);
+            break;
+        case kParamWidth:
+        case kParamMix:    std::snprintf(buf, size, "%.0f %%", v); break;
+        case kParamOutput: std::snprintf(buf, size, "%+.1f dB", v); break;
+        default:           std::snprintf(buf, size, "%.2f", v); break;
+        }
+    }
+
+    static int listCount(const int l) { return l == kListBeats ? kBeatCount : kGridCount; }
+
+    static const char* listName(const int l, const int i) { return l == kListBeats ? kBeatNames[i] : kGridNames[i]; }
+
+    int listValue(const int l) const { return SpectroliteLaw::choice(fValues[kLists[l].param], listCount(l)); }
+
+    bool listActive(const int) const { return sync(); }
+
+    int listAt(const float x, const float y) const
+    {
+        for (int l = 0; l < kNumLists; ++l)
+            if (kLists[l].box.contains(x, y))
+                return l;
+        return -1;
+    }
+
+    // the open list: under its box, one row per value
+    Rect listRect(const int l) const
+    {
+        const Rect& b = kLists[l].box;
+        return { b.x, b.y + b.h + 2.0f, std::max(b.w, 90.0f), listCount(l) * kListRowH + 6.0f };
+    }
+
+    int listRowAt(const int l, const float x, const float y) const
+    {
+        const Rect r = listRect(l);
+        if (!r.contains(x, y))
+            return -1;
+        const int i = static_cast<int>((y - r.y - 3.0f) / kListRowH);
+        return i >= 0 && i < listCount(l) ? i : -1;
+    }
+
+    void openList(const int l)
+    {
+        fList = l;
+        fListHover = -1;
+        repaint();
+    }
+
+    void closeList()
+    {
+        fList = -1;
+        repaint();
+    }
+
+    bool sync() const { return fValues[kParamSync] > 0.5f; }
+
+    // knobs without effect with the other settings: drawn faint
+    bool knobActive(const int k) const
+    {
+        switch (kKnobs[k].param)
+        {
+        case kParamRange: return !sync();
+        case kParamTempo: return sync();
+        default:          return true;
+        }
+    }
+
+    static std::string dbText(const float g)
+    {
+        char b[24];
+        if (g <= 1e-6f)
+            std::snprintf(b, sizeof(b), "-inf dB");
+        else
+            std::snprintf(b, sizeof(b), "%.1f dB", 20.0f * std::log10(g));
+        return b;
+    }
+
+    void label(const float x, const float y, const float size, const Color& c, const int align,
+               const char* str, const float spacing = 0.0f)
+    {
+        fontFaceId(fFont);
+        fontSize(size);
+        textLetterSpacing(spacing);
+        fillColor(c);
+        textAlign(align);
+        text(x, y, str, nullptr);
+    }
+
+    void panel(const Rect& r)
+    {
+        beginPath();
+        rect(r.x - 10, r.y - 10, r.w + 20, r.h + 24);
+        roundedRect(r.x, r.y, r.w, r.h, 8);
+        pathWinding(CW);
+        fillPaint(boxGradient(r.x, r.y + 3, r.w, r.h, 10, 14, fT->panelShadow, transparent(fT->panelShadow)));
+        fill();
+
+        beginPath();
+        roundedRect(r.x, r.y, r.w, r.h, 8);
+        fillPaint(linearGradient(r.x, r.y, r.x, r.y + r.h, fT->panel0, fT->panel1));
+        fill();
+        sheen(r.x, r.y, r.w, r.h, 8);
+        beginPath();
+        roundedRect(r.x, r.y, r.w, r.h, 8);
+        strokeWidth(1.0f);
+        strokeColor(fT->panelEdge);
+        stroke();
+    }
+
+    // opalescent sheen over a filled box (nothing when the theme has none)
+    void sheen(const float x, const float y, const float w, const float h, const float radius)
+    {
+        if (fT->sheen0.alpha <= 0.0f && fT->sheen1.alpha <= 0.0f && fT->sheen2.alpha <= 0.0f)
+            return;
+        beginPath();
+        roundedRect(x, y, w, h, radius);
+        fillPaint(linearGradient(x, y, x + w, y + h, fT->sheen0, fT->sheen1));
+        fill();
+        beginPath();
+        roundedRect(x, y, w, h, radius);
+        fillPaint(radialGradient(x + w * 0.2f, y, 0, std::fmax(w, h) * 0.7f, fT->sheen2, transparent(fT->sheen2)));
+        fill();
+    }
+
+    // numbered section title: "1  INPUT  what it does"
+    void sectionTitle(const Rect& r, const char* number, const char* title, const char* subtitle)
+    {
+        const float cx = r.x + 18, cy = r.y + 17;
+        beginPath();
+        circle(cx, cy, 8.5f);
+        fillPaint(linearGradient(0, cy - 8, 0, cy + 8, fT->hot, fT->deep));
+        fill();
+        label(cx, cy + 0.5f, 10, fT->onAccent, ALIGN_CENTER | ALIGN_MIDDLE, number);
+        label(cx + 15, cy, 11, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, title, 2);
+        label(r.x + r.w - 12, cy, 9, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, subtitle, 0.5f);
+    }
+
+    void divider(const float x0, const float x1, const float y)
+    {
+        beginPath();
+        moveTo(x0, y + 0.5f);
+        lineTo(x1, y + 0.5f);
+        strokeWidth(1.0f);
+        strokeColor(fT->divider);
+        stroke();
+    }
+
+    // small arrow in the gap between two sections: the signal goes from left to right
+    void flowArrow(const float x, const float y)
+    {
+        beginPath();
+        moveTo(x - 3, y - 7);
+        lineTo(x + 4, y);
+        lineTo(x - 3, y + 7);
+        closePath();
+        fillColor(fT->arrow);
+        fill();
+    }
+
+    void button(const Rect& r, const bool on, const char* str, const float size = 11.0f)
+    {
+        beginPath();
+        roundedRect(r.x, r.y, r.w, r.h, 5);
+        fillPaint(linearGradient(r.x, r.y, r.x, r.y + r.h,
+                                 on ? fT->btnOn0 : fT->btnOff0,
+                                 on ? fT->btnOn1 : fT->btnOff1));
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(on ? fT->btnOnEdge : fHover == hoverOf(r) ? fT->hoverEdge : fT->panelEdge);
+        stroke();
+        if (str)
+            label(r.x + r.w * 0.5f, r.y + r.h * 0.5f, size, on ? fT->onAccent : fT->dim, ALIGN_CENTER | ALIGN_MIDDLE, str, 1);
+    }
+
+    void led(const float x, const float y, const bool on)
+    {
+        if (on)
+        {
+            beginPath();
+            circle(x, y, 10);
+            fillPaint(radialGradient(x, y, 2, 10, fT->ledGlow, fT->ledGlowEnd));
+            fill();
+        }
+        beginPath();
+        circle(x, y, 4.0f);
+        fillColor(on ? fT->ledOn : fT->ledOff);
+        fill();
+    }
+
+    void segmented(const Rect& r, const char* const* labels, const int count, const int selected,
+                   const float size)
+    {
+        const float sw = r.w / count;
+        beginPath();
+        roundedRect(r.x, r.y, r.w, r.h, 5);
+        fillColor(fT->well);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fHover == hoverOf(r) ? fT->hoverEdge : fT->panelEdge);
+        stroke();
+        for (int i = 0; i < count; ++i)
+        {
+            if (i == selected)
+            {
+                beginPath();
+                roundedRect(r.x + i * sw + 1.5f, r.y + 1.5f, sw - 3.0f, r.h - 3.0f, 4);
+                fillPaint(linearGradient(0, r.y, 0, r.y + r.h, fT->sel0, fT->sel1));
+                fill();
+            }
+            label(r.x + (i + 0.5f) * sw, r.y + r.h * 0.5f, size, i == selected ? fT->onAccent : fT->dim,
+                  ALIGN_CENTER | ALIGN_MIDDLE, labels[i], 0.5f);
+        }
+    }
+
+    int hoverOf(const Rect& r) const
+    {
+        for (int z = 0; z < kNumZones; ++z)
+            if (kZones[z].r.x == r.x && kZones[z].r.y == r.y)
+                return kHoverZoneBase + z;
+        return -2;
+    }
+
+
+    // ------------------------------------------------------------------ the settings heard
+
+    // settings of the response as the DSP builds them (tempo: the one it uses), and what follows
+    // from them; made again when they change
+    void updateSettings()
+    {
+        const spectrolite::Settings s = SpectroliteLaw::settings(fValues, fCurves, fValues[kParamTempoUsed], sampleRate());
+        if (fHaveSettings && ::operator==(s, fSettings))
+            return;
+        fSettings = s;
+        fHaveSettings = true;
+        fProfiles = spectrolite::profiles(s);
+        fLength = spectrolite::lengthOf(s, fProfiles);
+        fMapTheme = -1;   // the map is made again
+    }
+
+    // seconds of y = 1 on the delay curve
+    double delayScale() const
+    {
+        return fSettings.sync ? fSettings.rangeBeats * 60.0 / std::max(1.0, fSettings.bpm) : fSettings.rangeMs * 1e-3;
+    }
+
+    // the value heard at u (profile) as a height of curve k
+    double heardY(const int k, const double u) const
+    {
+        switch (k)
+        {
+        case spectrolite::kCurveDelay: return spectrolite::Profiles::at(fProfiles.tau, u) / delayScale();
+        case spectrolite::kCurveFeedback: return spectrolite::Profiles::at(fProfiles.g, u) / spectrolite::kMaxFeedback;
+        default:
+        {
+            const double a = spectrolite::Profiles::at(fProfiles.a, u);
+            return a <= 0.0 ? 0.0 : std::fmax(0.0, (20.0 * std::log10(a) - spectrolite::kLevelFloorDb) / spectrolite::kLevelRangeDb);
+        }
+        }
+    }
+
+    // ------------------------------------------------------------------ the curve editor
+
+    enum { kHitNone = 0, kHitPoint, kHitTension };
+
+    const Curve& cur() const { return fCurves.c[fCurveSel]; }
+    static float plotX(const double u) { return kPlot.x + kPlot.w * static_cast<float>(u); }
+    static float plotY(const double y) { return kPlot.y + kPlot.h - kPlot.h * static_cast<float>(y); }
+    static float plotU(const float x) { return std::fmin(std::fmax((x - kPlot.x) / kPlot.w, 0.0f), 1.0f); }
+
+    // the handle under (x, y): a point or the tension diamond of a segment (only where its two
+    // ends differ: elsewhere the tension does nothing)
+    int curveHit(const float x, const float y, int& index) const
+    {
+        index = -1;
+        float best = 8.0f * 8.0f;
+        int kind = kHitNone;
+        const Curve& e = cur();
+        for (int i = 0; i < e.count; ++i)
+        {
+            const float dx = x - plotX(e.u[i]), dy = y - plotY(e.y[i]);
+            if (dx * dx + dy * dy <= best)
+            {
+                best = dx * dx + dy * dy;
+                kind = kHitPoint;
+                index = i;
+            }
+        }
+        if (kind != kHitNone)
+            return kind;
+        for (int i = 0; i + 1 < e.count; ++i)
+        {
+            if (!tensionShown(i))
+                continue;
+            const double um = 0.5 * (e.u[i] + e.u[i + 1]);
+            const float dx = x - plotX(um), dy = y - plotY(e.at(um));
+            if (dx * dx + dy * dy <= 7.0f * 7.0f)
+            {
+                index = i;
+                return kHitTension;
+            }
+        }
+        return kHitNone;
+    }
+
+    bool tensionShown(const int i) const
+    {
+        return cur().y[i] != cur().y[i + 1] && kPlot.w * (cur().u[i + 1] - cur().u[i]) > 18.0f;
+    }
+
+    // a click on the curves: true if handled
+    bool curveMouse(const float x, const float y, const MouseEvent& ev)
+    {
+        const Rect area = { kPlot.x - 8, kPlot.y - 8, kPlot.w + 16, kPlot.h + 16 };
+        if (!area.contains(x, y))
+            return false;
+        int index;
+        const int kind = curveHit(x, y, index);
+        DelayCurves c = fCurves;
+        Curve& e = c.c[fCurveSel];
+        if (ev.button == kMouseButtonRight)
+        {
+            if (kind != kHitPoint)
+                return true;
+            e.erase(index);
+            setCurves(c);
+            fCurveHoverKind = kHitNone;
+            return true;
+        }
+        if (ev.button != kMouseButtonLeft)
+            return true;
+        const bool doubleClick = kind == fCurveClickKind && index == fCurveClickIndex && ev.time - fCurveClickTime < 350;
+        fCurveClickKind = kind;
+        fCurveClickIndex = index;
+        fCurveClickTime = ev.time;
+        if (doubleClick)
+        {
+            fCurveClickKind = kHitNone - 1;   // a third click is a new first one
+            if (kind == kHitPoint && (index == 0 || index == e.count - 1))
+                e = Curve(spectrolite::kCurveDefaults[fCurveSel]);   // an end: flat at the default
+            else if (kind == kHitPoint)
+                e.erase(index);
+            else if (kind == kHitTension)
+                e.t[index] = 0.0f;
+            else
+            {
+                const float u = plotU(x);
+                const float v = (kPlot.y + kPlot.h - y) / kPlot.h;
+                if (u <= 0.0f || u >= 1.0f || e.insert(u, v) < 0)
+                    return true;
+            }
+            setCurves(c);
+            fCurveHoverKind = kHitNone;
+            return true;
+        }
+        if (kind == kHitNone)
+            return true;
+        fCurveDrag = kind;
+        fCurveDragIndex = index;
+        fCurveLastX = x;
+        fCurveLastY = y;
+        repaint();
+        return true;
+    }
+
+    // dragging a handle (Shift: fine)
+    void curveDrag(const float x, const float y, const bool fine)
+    {
+        const float k = fine ? 0.2f : 1.0f;
+        const float dx = (x - fCurveLastX) * k, dy = (y - fCurveLastY) * k;
+        fCurveLastX = x;
+        fCurveLastY = y;
+        DelayCurves c = fCurves;
+        Curve& e = c.c[fCurveSel];
+        const int i = fCurveDragIndex;
+        if (fCurveDrag == kHitPoint)
+        {
+            if (i > 0 && i < e.count - 1)
+                e.u[i] = std::fmin(std::fmax(e.u[i] + dx / kPlot.w, e.u[i - 1] + 2.0f * e.kMinGap), e.u[i + 1] - 2.0f * e.kMinGap);
+            e.y[i] = std::fmin(std::fmax(e.y[i] - dy / kPlot.h, 0.0f), 1.0f);
+        }
+        else
+        {
+            // up: the segment bows up, whatever its direction
+            e.t[i] = std::fmin(std::fmax(e.t[i] - dy / 60.0f, -1.0f), 1.0f);
+        }
+        setCurves(c);
+    }
+
+    // ------------------------------------------------------------------ parts
+
+    void drawBackground()
+    {
+        beginPath();
+        rect(0, 0, kW, kH);
+        fillPaint(linearGradient(0, 0, 0, kH, fT->bg1, fT->bg0));
+        fill();
+
+        beginPath();
+        rect(0, 0, kW, kH);
+        fillPaint(radialGradient(kW * 0.5f, kH + 80, 40, 560, fT->bgGlow, transparent(fT->bgGlow)));
+        fill();
+
+        panel(kSecCurves);
+        flowArrow(kSecCurves.x + kSecCurves.w + 5, kSecTime.y + kSecTime.h * 0.5f);
+        panel(kSecTime);
+        panel(kSecOut);
+        panel(kBottom);
+    }
+
+    void drawHeader()
+    {
+        beginPath();
+        rect(0, 0, kW, 56);
+        fillPaint(linearGradient(0, 0, 0, 56, fT->header0, fT->header1));
+        fill();
+        sheen(0, 0, kW, 56, 0);
+        beginPath();
+        moveTo(0, 56.5f);
+        lineTo(kW, 56.5f);
+        strokeColor(fT->headerLine);
+        strokeWidth(1.0f);
+        stroke();
+
+        fontFaceId(fFont);
+        fontSize(30);
+        textLetterSpacing(5);
+        textAlign(ALIGN_LEFT | ALIGN_MIDDLE);
+        fontBlur(10);
+        fillColor(fT->brandGlow);
+        text(26, 29, "SPECTROLITE", nullptr);
+        fontBlur(0);
+        fillPaint(linearGradient(0, 14, 0, 44, fT->ledOn, fT->hot));
+        text(26, 29, "SPECTROLITE", nullptr);
+        const float brandEnd = 26.0f + textBounds(26, 29, "SPECTROLITE", nullptr, fBrandBounds);
+        label(brandEnd + 14, 31, 14, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "DELAY", 5);
+
+        // preset drop-down box
+        beginPath();
+        roundedRect(kPreset.x, kPreset.y, kPreset.w, kPreset.h, 5);
+        fillColor(fT->well);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fMenuOpen || fNaming ? fT->gold : fHover == hoverOf(kPreset) ? fT->hoverEdge : fT->panelEdge);
+        stroke();
+        char name[64];
+        if (fNaming)
+        {
+            std::snprintf(name, sizeof(name), "%s_", fNameText.c_str());
+            label(kPreset.x + 12, kPreset.y + kPreset.h * 0.5f, 12, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, name, 0.5f);
+        }
+        else
+        {
+            std::snprintf(name, sizeof(name), "%s%s", fPresetName.c_str(), presetModified() ? " *" : "");
+            label(kPreset.x + 12, kPreset.y + kPreset.h * 0.5f, 12, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, name, 0.5f);
+        }
+        // arrow: down when closed, up when open
+        const float ax = kPreset.x + kPreset.w - 14, ay = kPreset.y + kPreset.h * 0.5f, d = fMenuOpen ? -1.0f : 1.0f;
+        beginPath();
+        moveTo(ax - 5, ay - 2.5f * d);
+        lineTo(ax + 5, ay - 2.5f * d);
+        lineTo(ax, ay + 3.5f * d);
+        closePath();
+        fillColor(fMenuOpen ? fT->gold : fT->dim);
+        fill();
+
+        // A / B and copy
+        const char* const ab[2] = { "A", "B" };
+        segmented(kAB, ab, 2, fSlot, 11);
+        button(kCopy, false, fSlot == 0 ? "A>B" : "B>A", 9);
+
+        // theme
+        segmented(kTheme, kThemeNames, SpectrolitePrefs::kThemeCount, fTheme, 9);
+
+        // random: a one-shot button (no state)
+        button(kRandom, false, "RANDOM", 9);
+
+        // bypass
+        const bool bypassed = fValues[kParamBypass] > 0.5f;
+        button(kBypass, bypassed, nullptr);
+        led(kBypass.x + 16, kBypass.y + kBypass.h * 0.5f, !bypassed);
+        label(kBypass.x + kBypass.w * 0.5f + 9, kBypass.y + kBypass.h * 0.5f, 11.5f, bypassed ? fT->bypassText : fT->text,
+              ALIGN_CENTER | ALIGN_MIDDLE, bypassed ? "BYPASSED" : "ACTIVE", 1.8f);
+    }
+
+    void drawCurvesSection()
+    {
+        sectionTitle(kSecCurves, "1", "CURVES", "over the frequency");
+        segmented(kCurveSel, kCurveNames, spectrolite::kCurveCount, fCurveSel, 10);
+        const Rect& r = kPlot;
+        plotFrame(r);
+
+        // frequency grid and labels
+        static const double kFreqs[] = { 50, 100, 200, 500, 1000, 2000, 5000, 10000 };
+        static const char* const kFreqNames[] = { "50", "100", "200", "500", "1k", "2k", "5k", "10k" };
+        beginPath();
+        for (const double f : kFreqs)
+        {
+            const float x = plotX(spectrolite::uOfFreq(f));
+            moveTo(x + 0.5f, r.y);
+            lineTo(x + 0.5f, r.y + r.h);
+        }
+        strokeWidth(1.0f);
+        strokeColor(fT->grid);
+        stroke();
+        for (size_t j = 0; j < sizeof(kFreqs) / sizeof(kFreqs[0]); ++j)
+            label(plotX(spectrolite::uOfFreq(kFreqs[j])), r.y + r.h + 9, 8, fT->faint, ALIGN_CENTER | ALIGN_MIDDLE, kFreqNames[j]);
+        label(r.x + r.w, r.y + r.h + 9, 8, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, "Hz");
+
+        drawCurveScale();
+
+        // the other curves, thin; the one edited: the curve heard dashed, the drawn one with its handles
+        save();
+        scissor(r.x - 8, r.y - 8, r.w + 16, r.h + 16);
+        for (int k = 0; k < spectrolite::kCurveCount; ++k)
+            if (k != fCurveSel)
+            {
+                const Color c(fT->gold, transparent(fT->gold), 0.65f);
+                curveLine([&](const double u) { return fCurves.c[k].at(u); }, 1.0f, c, false);
+                // its name at the right end, above the line (below it near the top)
+                const float ye = plotY(fCurves.c[k].at(1.0));
+                label(r.x + r.w - 4, ye < r.y + 14 ? ye + 8 : ye - 7, 8, Color(fT->gold, transparent(fT->gold), 0.4f),
+                      ALIGN_RIGHT | ALIGN_MIDDLE, kCurveNames[k], 0.8f);
+            }
+        curveLine([&](const double u) { return heardY(fCurveSel, u); }, 1.4f, fT->hot, true);
+        curveLine([&](const double u) { return cur().at(u); }, 1.8f, fT->gold, false);
+        drawHandles();
+        restore();
+        drawReadout();
+    }
+
+    // a curve over the plot, one point per 2 pixels
+    template <typename F>
+    void curveLine(const F& yOf, const float width, const Color& c, const bool dashed)
+    {
+        const Rect& r = kPlot;
+        const int n = static_cast<int>(r.w / 2.0f);
+        beginPath();
+        for (int i = 0; i <= n; ++i)
+        {
+            const double u = static_cast<double>(i) / n;
+            const float x = plotX(u), y = plotY(std::fmin(std::fmax(yOf(u), 0.0), 1.0));
+            if (i == 0 || (dashed && (i / 3) % 2 == 0 && i % 3 == 0))
+                moveTo(x, y);
+            else if (!dashed || (i / 3) % 2 == 0)
+                lineTo(x, y);
+            else
+                moveTo(x, y);
+        }
+        lineJoin(ROUND);
+        strokeWidth(width);
+        strokeColor(c);
+        stroke();
+    }
+
+    // scale of the curve edited, on the left of the plot
+    void drawCurveScale()
+    {
+        const Rect& r = kPlot;
+        std::vector<std::pair<double, std::string>> ticks;   // height, text
+        char b[32];
+        switch (fCurveSel)
+        {
+        case spectrolite::kCurveDelay:
+            if (fSettings.sync)
+            {
+                // steps of the grid (doubled until at most 8 lines), in beats
+                double step = fSettings.gridBeats > 0.0 ? fSettings.gridBeats : 0.25;
+                while (fSettings.rangeBeats / step > 8.0)
+                    step *= 2.0;
+                for (double v = 0.0; v <= fSettings.rangeBeats + 1e-9; v += step)
+                {
+                    beatsText(v, b, sizeof(b));
+                    ticks.push_back({ v / fSettings.rangeBeats, b });
+                }
+            }
+            else
+                for (int i = 0; i <= 4; ++i)
+                {
+                    secondsText(fSettings.rangeMs * 1e-3 * i / 4.0, b, sizeof(b));
+                    ticks.push_back({ i / 4.0, b });
+                }
+            break;
+        case spectrolite::kCurveFeedback:
+            for (const double v : { 0.0, 0.25, 0.5, 0.75, 0.95 })
+            {
+                std::snprintf(b, sizeof(b), "%.0f %%", 100.0 * v);
+                ticks.push_back({ v / spectrolite::kMaxFeedback, b });
+            }
+            break;
+        default:
+            for (const double db : { 6.0, 0.0, -12.0, -24.0, -36.0, -48.0 })
+            {
+                std::snprintf(b, sizeof(b), "%+.0f dB", db);
+                ticks.push_back({ (db - spectrolite::kLevelFloorDb) / spectrolite::kLevelRangeDb, b });
+            }
+            ticks.push_back({ 0.0, "-inf" });
+            break;
+        }
+        beginPath();
+        for (const auto& t : ticks)
+        {
+            moveTo(r.x, plotY(t.first) + 0.5f);
+            lineTo(r.x + r.w, plotY(t.first) + 0.5f);
+        }
+        strokeWidth(1.0f);
+        strokeColor(fT->grid);
+        stroke();
+        for (const auto& t : ticks)
+            label(r.x - 6, plotY(t.first), 8, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, t.second.c_str());
+    }
+
+    void drawHandles()
+    {
+        const Curve& e = cur();
+        for (int i = 0; i + 1 < e.count; ++i)
+        {
+            if (!tensionShown(i))
+                continue;
+            const double um = 0.5 * (e.u[i] + e.u[i + 1]);
+            const float cx = plotX(um), cy = plotY(e.at(um));
+            const bool on = (fCurveDrag == kHitTension && fCurveDragIndex == i)
+                         || (fCurveDrag == kHitNone && fCurveHoverKind == kHitTension && fCurveHoverIndex == i);
+            const float d = on ? 5.0f : 3.5f;
+            beginPath();
+            moveTo(cx, cy - d); lineTo(cx + d, cy); lineTo(cx, cy + d); lineTo(cx - d, cy); closePath();
+            fillColor(fT->well);
+            fill();
+            strokeWidth(1.2f);
+            strokeColor(fT->gold);
+            stroke();
+        }
+        for (int i = 0; i < e.count; ++i)
+        {
+            const bool on = (fCurveDrag == kHitPoint && fCurveDragIndex == i)
+                         || (fCurveDrag == kHitNone && fCurveHoverKind == kHitPoint && fCurveHoverIndex == i);
+            beginPath();
+            circle(plotX(e.u[i]), plotY(e.y[i]), on ? 5.5f : 4.0f);
+            fillColor(on ? fT->hot : fT->gold);
+            fill();
+            strokeWidth(1.0f);
+            strokeColor(fT->well);
+            stroke();
+        }
+    }
+
+    // values heard at the frequency under the mouse (or of the point dragged)
+    void drawReadout()
+    {
+        const Rect& r = kReadout;
+        double u = fMouseU;
+        if (fCurveDrag == kHitPoint)
+            u = cur().u[fCurveDragIndex];
+        const float y = r.y + r.h * 0.5f;
+        if (u < 0.0)
+        {
+            label(r.x + r.w * 0.5f, y, 10, fT->faint, ALIGN_CENTER | ALIGN_MIDDLE,
+                  "drag a point, double-click to add one; the values heard show here under the mouse", 0.3f);
+            return;
+        }
+        const double tau = spectrolite::Profiles::at(fProfiles.tau, u);
+        const double g = spectrolite::Profiles::at(fProfiles.g, u);
+        const double a = spectrolite::Profiles::at(fProfiles.a, u);
+        char f[24], d[48], t[24], line[200];
+        frequencyText(spectrolite::freqOfU(u), f, sizeof(f));
+        secondsText(tau, d, sizeof(d));
+        if (fSettings.sync)
+        {
+            char bt[24];
+            beatsText(tau * fSettings.bpm / 60.0, bt, sizeof(bt));
+            std::snprintf(d + std::strlen(d), sizeof(d) - std::strlen(d), " (%s beat)", bt);
+        }
+        // echoes down to -60 dB below the first: (n + 1) tau
+        const double n = g > 0.0 ? std::floor(std::log(1e-3) / std::log(g)) : 0.0;
+        secondsText((n + 1.0) * tau, t, sizeof(t));
+        std::snprintf(line, sizeof(line), "%s    delay %s    feedback %.0f %%    level %s    echoes for %s", f, d,
+                      100.0 * g, dbText(static_cast<float>(a)).c_str(), t);
+        label(r.x + r.w * 0.5f, y, 10.5f, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, line, 0.3f);
+    }
+
+    void drawTimeSection()
+    {
+        const Rect& r = kSecTime;
+        sectionTitle(r, "2", "TIME", "free or on the tempo");
+        button(kSync, sync(), "SYNC", 10);
+        label(kSync.x + kSync.w * 0.5f, kSync.y + kSync.h + 28, 11, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, "MODE", 1.5f);
+        drawKnob(kKnobRange);
+        drawListBox(kListBeats);
+        drawListBox(kListGrid);
+        drawKnob(kKnobTempo);
+        divider(r.x + 12, r.x + r.w - 12, 196);
+        drawKnob(kKnobSmooth);
+
+        const float x = kTimeInfo.x;
+        char b[96], s0[24], s1[24];
+        if (sync())
+        {
+            std::snprintf(b, sizeof(b), "tempo %.1f BPM", fSettings.bpm);
+            label(x, kTimeInfo.y + 10, 10, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, b, 0.3f);
+            secondsText(delayScale(), s0, sizeof(s0));
+            std::snprintf(b, sizeof(b), "top of the curve: %s beat%s = %s", kBeatNames[listValue(kListBeats)],
+                          fSettings.rangeBeats > 1.0 ? "s" : "", s0);
+        }
+        else
+        {
+            label(x, kTimeInfo.y + 10, 10, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, "free time", 0.3f);
+            secondsText(delayScale(), s0, sizeof(s0));
+            std::snprintf(b, sizeof(b), "top of the curve: %s", s0);
+        }
+        label(x, kTimeInfo.y + 28, 9.5f, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b, 0.2f);
+        const auto mm = std::minmax_element(fProfiles.tau.begin(), fProfiles.tau.end());
+        secondsText(*mm.first, s0, sizeof(s0));
+        secondsText(*mm.second, s1, sizeof(s1));
+        std::snprintf(b, sizeof(b), "delays heard: %s to %s", s0, s1);
+        label(x, kTimeInfo.y + 44, 9.5f, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b, 0.2f);
+    }
+
+    void drawOutputSection()
+    {
+        sectionTitle(kSecOut, "3", "OUTPUT", "on the delay, then the mix");
+        for (int k = kKnobMix; k <= kKnobWidth; ++k)
+            drawKnob(k);
+    }
+
+    // box of a list: label below, as a knob; faint while it has no effect
+    void drawListBox(const int l)
+    {
+        const ListDef& d = kLists[l];
+        const Rect& b = d.box;
+        const bool active = listActive(l), open = fList == l;
+        if (!active)
+            globalAlpha(0.35f);
+        beginPath();
+        roundedRect(b.x, b.y, b.w, b.h, 5);
+        fillColor(fT->well);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(open ? fT->gold : fHover == kHoverListBase + l ? fT->hoverEdge : fT->panelEdge);
+        stroke();
+        label(b.x + 9, b.y + b.h * 0.5f, 11.5f, open ? fT->gold : fT->text, ALIGN_LEFT | ALIGN_MIDDLE,
+              listName(l, listValue(l)), 0.3f);
+        const float ax = b.x + b.w - 11, ay = b.y + b.h * 0.5f, dd = open ? -1.0f : 1.0f;
+        beginPath();
+        moveTo(ax - 4, ay - 2 * dd);
+        lineTo(ax + 4, ay - 2 * dd);
+        lineTo(ax, ay + 3 * dd);
+        closePath();
+        fillColor(open ? fT->gold : fT->dim);
+        fill();
+        label(b.x + b.w * 0.5f, b.y + b.h + 28, 11, fT->text, ALIGN_CENTER | ALIGN_MIDDLE,
+              d.label, 1.5f);
+        if (!active)
+            globalAlpha(1.0f);
+    }
+
+    // open list, over everything: the values, the current one marked with a dot
+    void drawList(const int l)
+    {
+        const Rect r = listRect(l);
+        beginPath();
+        rect(r.x - 10, r.y - 6, r.w + 20, r.h + 22);
+        roundedRect(r.x, r.y, r.w, r.h, 6);
+        pathWinding(CW);
+        fillPaint(boxGradient(r.x, r.y + 3, r.w, r.h, 8, 12, fT->panelShadow, transparent(fT->panelShadow)));
+        fill();
+        beginPath();
+        roundedRect(r.x, r.y, r.w, r.h, 6);
+        fillColor(fT->tipBg);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->tipEdge);
+        stroke();
+        const int current = listValue(l);
+        for (int i = 0; i < listCount(l); ++i)
+        {
+            const Rect row = { r.x, r.y + 3.0f + i * kListRowH, r.w, kListRowH };
+            const float cy = row.y + row.h * 0.5f;
+            const bool hover = i == fListHover;
+            if (hover)
+                menuHighlight(row);
+            const Color c = hover ? fT->onAccent : i == current ? fT->gold : fT->text;
+            if (i == current)
+            {
+                beginPath();
+                circle(row.x + 10, cy, 2.5f);
+                fillColor(c);
+                fill();
+            }
+            label(row.x + 20, cy, 11.5f, c, ALIGN_LEFT | ALIGN_MIDDLE, listName(l, i), 0.3f);
+        }
+    }
+
+    // faint while it has no effect with the other settings
+    void drawKnob(const int i)
+    {
+        const bool active = knobActive(i);
+        if (!active)
+            globalAlpha(0.35f);
+        drawKnobBody(i);
+        if (!active)
+            globalAlpha(1.0f);
+    }
+
+    void drawKnobBody(const int i)
+    {
+        const KnobDef& k = kKnobs[i];
+        const int p = k.param;
+        const bool active = i == fHover || i == fDrag || i == fEdit;
+        const float n = toNorm(p, fValues[p]);
+        const float a = kArcStart + n * kArcSweep;
+        const bool big = k.r > 35.0f;
+        const float track = k.r + (big ? 9.0f : 6.0f);
+        const float tw = big ? 5.0f : 3.5f;
+
+        beginPath();
+        arc(k.cx, k.cy, track, kArcStart, kArcStart + kArcSweep, CW);
+        lineCap(ROUND);
+        strokeWidth(tw);
+        strokeColor(fT->deepWell);
+        stroke();
+
+        if (n > 0.001f)
+        {
+            beginPath();
+            arc(k.cx, k.cy, track, kArcStart, a, CW);
+            strokeWidth(tw * 3.2f);
+            strokeColor(active ? fT->arcGlowActive : fT->arcGlow);
+            stroke();
+
+            beginPath();
+            arc(k.cx, k.cy, track, kArcStart, a, CW);
+            strokeWidth(tw);
+            strokePaint(linearGradient(k.cx - track, k.cy + track, k.cx + track, k.cy - track, fT->deep,
+                                       active ? fT->gold : fT->hot));
+            stroke();
+        }
+
+        beginPath();
+        circle(k.cx, k.cy + 4, k.r + 2);
+        fillPaint(radialGradient(k.cx, k.cy + 4, k.r - 4, k.r + 8, fT->knobShadow, transparent(fT->knobShadow)));
+        fill();
+
+        beginPath();
+        circle(k.cx, k.cy, k.r);
+        fillPaint(linearGradient(k.cx, k.cy - k.r, k.cx, k.cy + k.r, fT->knob0, fT->knob1));
+        fill();
+        beginPath();
+        circle(k.cx, k.cy, k.r * 0.84f);
+        fillPaint(radialGradient(k.cx - k.r * 0.3f, k.cy - k.r * 0.4f, 2, k.r * 1.1f,
+                                 fT->knobIn0, fT->knobIn1));
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->knobEdge);
+        stroke();
+
+        const float ca = std::cos(a), sa = std::sin(a);
+        beginPath();
+        moveTo(k.cx + ca * k.r * 0.30f, k.cy + sa * k.r * 0.30f);
+        lineTo(k.cx + ca * k.r * 0.78f, k.cy + sa * k.r * 0.78f);
+        lineCap(ROUND);
+        strokeWidth(big ? 4.0f : 3.0f);
+        strokeColor(fT->pointerGlow);
+        stroke();
+        strokeWidth(big ? 2.2f : 1.8f);
+        strokeColor(active ? fT->gold : fT->pointer);
+        stroke();
+
+        char buf[48];
+        valueText(p, buf, sizeof(buf), false);
+        const float gap = big ? 26.0f : 17.0f;
+        label(k.cx, k.cy + k.r + gap, big ? 13 : 11, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, k.label, big ? 3 : 1.5f);
+        const float vx = k.cx, vy = k.cy + k.r + gap + (big ? 17.0f : 15.0f);
+
+        if (i == fEdit)
+        {
+            const float bw = 76.0f, bx = vx - bw * 0.5f;
+            beginPath();
+            roundedRect(bx, vy - 10, bw, 20, 4);
+            fillColor(fT->deepWell);
+            fill();
+            strokeWidth(1.0f);
+            strokeColor(fT->gold);
+            stroke();
+            char e[40];
+            std::snprintf(e, sizeof(e), "%s_", fEditText);
+            label(bx + bw * 0.5f, vy, 12, fT->gold, ALIGN_CENTER | ALIGN_MIDDLE, e);
+        }
+        else
+        {
+            label(vx, vy, big ? 12 : 11, active ? fT->gold : fT->dim, ALIGN_CENTER | ALIGN_MIDDLE, buf);
+        }
+    }
+
+    void meterBar(const int row, const char* name, const float db)
+    {
+        const float y = kMeterY[row] - kMeterH * 0.5f;
+        label(kMeterX - 8, kMeterY[row], 9.5f, fT->text, ALIGN_RIGHT | ALIGN_MIDDLE, name, 1);
+        beginPath();
+        roundedRect(kMeterX, y, kMeterW, kMeterH, 2);
+        fillColor(fT->deepWell);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->meterEdge);
+        stroke();
+
+        // -60 .. +6 dBFS
+        const float f = std::fmin(std::fmax((db + 60.0f) / 66.0f, 0.0f), 1.0f);
+        if (f > 0.002f)
+        {
+            beginPath();
+            roundedRect(kMeterX + 1.5f, y + 1.5f, (kMeterW - 3.0f) * f, kMeterH - 3.0f, 1.5f);
+            fillPaint(linearGradient(kMeterX, 0, kMeterX + kMeterW, 0, fT->map1, row == 1 ? fT->map2 : fT->map3));
+            fill();
+        }
+        // 0 dBFS tick
+        const float x0 = kMeterX + 1.5f + (kMeterW - 3.0f) * (60.0f / 66.0f);
+        beginPath();
+        moveTo(x0 + 0.5f, y - 2);
+        lineTo(x0 + 0.5f, y + kMeterH + 2);
+        strokeColor(fT->gridZero);
+        stroke();
+
+        char b[16];
+        std::snprintf(b, sizeof(b), db <= -59.9f ? "-inf" : "%.1f", db);
+        label(kMeterX + kMeterW + 8, kMeterY[row], 9.5f, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b);
+    }
+
+
+    void drawMeters()
+    {
+        meterBar(0, "IN", fValues[kParamMeterIn]);
+        meterBar(1, "DELAY", fValues[kParamMeterWet]);
+        meterBar(2, "OUT", fValues[kParamMeterOut]);
+    }
+
+    void legendLine(const float y, const Color& c, const bool dashed, const char* text)
+    {
+        beginPath();
+        if (dashed)
+            for (float xx = kBottom.x + 12; xx < kBottom.x + 26; xx += 5.0f)
+            {
+                moveTo(xx, y + 0.5f);
+                lineTo(xx + 2.5f, y + 0.5f);
+            }
+        else
+        {
+            moveTo(kBottom.x + 12, y + 0.5f);
+            lineTo(kBottom.x + 26, y + 0.5f);
+        }
+        lineCap(ROUND);
+        strokeWidth(dashed ? 1.6f : 2.0f);
+        strokeColor(c);
+        stroke();
+        label(kBottom.x + 32, y, 9.5f, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, text, 0.3f);
+    }
+
+    void plotFrame(const Rect& r)
+    {
+        beginPath();
+        rect(r.x, r.y, r.w, r.h);
+        fillColor(fT->plot);
+        fill();
+    }
+
+    // colour of a level of the map, 0 (-48 dB or less) .. 1 (0 dB)
+    Color mapColour(const float u) const
+    {
+        const Color* const c[4] = { &fT->plot, &fT->map1, &fT->map2, &fT->map3 };
+        const float x = std::fmin(std::fmax(u, 0.0f), 1.0f) * 3.0f;
+        const int i = std::min(2, static_cast<int>(x));
+        return Color(*c[i], *c[i + 1], x - i);
+    }
+
+
+    // ------------------------------------------------------------------ the echoes
+
+    // length shown on the map: the response kept
+    double mapLength() const { return std::fmax(fLength.length, 0.05); }
+
+    // the image of the map: each echo at (n + 1) tau(f), level a g^n (dB, down to -48), one row per
+    // frequency; made again when the settings or the theme change
+    void updateMap()
+    {
+        if (fMap.isValid() && fMapTheme == fTheme)
+            return;
+        fMapTheme = fTheme;
+        std::vector<float> level(static_cast<size_t>(kMapW) * kMapH, -1.0f);
+        const double L = mapLength();
+        for (int y = 0; y < kMapH; ++y)
+        {
+            const double u = 1.0 - (y + 0.5) / kMapH;
+            const double tau = spectrolite::Profiles::at(fProfiles.tau, u);
+            const double g = spectrolite::Profiles::at(fProfiles.g, u);
+            const double a = spectrolite::Profiles::at(fProfiles.a, u);
+            if (a <= 0.0)
+                continue;
+            double lv = a;
+            for (int n = 0; n < 4000; ++n)
+            {
+                const double t = (n + 1) * tau;
+                const int x = static_cast<int>(t / L * kMapW);
+                if (x >= kMapW)
+                    break;
+                double db = 20.0 * std::log10(lv);
+                if (fLength.fadeStart >= 0.0 && t > fLength.fadeStart)
+                    db += -80.0 * (t - fLength.fadeStart) / fLength.fade;
+                if (db < -48.0 || g <= 0.0)
+                {
+                    if (db >= -48.0)
+                        level[static_cast<size_t>(y) * kMapW + x] = std::fmax(level[static_cast<size_t>(y) * kMapW + x],
+                                                                             static_cast<float>((db + 48.0) / 48.0));
+                    break;
+                }
+                float& px = level[static_cast<size_t>(y) * kMapW + x];
+                px = std::fmax(px, static_cast<float>((db + 48.0) / 48.0));
+                lv *= g;
+            }
+        }
+        std::vector<unsigned char> rgba(static_cast<size_t>(kMapW) * kMapH * 4);
+        for (size_t i = 0; i < level.size(); ++i)
+        {
+            const Color c = level[i] < 0.0f ? fT->plot : mapColour(0.15f + 0.85f * level[i]);
+            rgba[4 * i + 0] = static_cast<unsigned char>(std::lround(c.red * 255.0f));
+            rgba[4 * i + 1] = static_cast<unsigned char>(std::lround(c.green * 255.0f));
+            rgba[4 * i + 2] = static_cast<unsigned char>(std::lround(c.blue * 255.0f));
+            rgba[4 * i + 3] = 255;
+        }
+        if (fMap.isValid())
+            fMap.update(rgba.data());
+        else
+            fMap = createImageFromRGBA(kMapW, kMapH, rgba.data(), 0);
+    }
+
+    void drawBottom()
+    {
+        label(kBottom.x + 12, kBottom.y + 18, 10, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, "ECHOES", 1);
+        // scale of the map
+        const float bx = kBottom.x + 14, by = kBottom.y + 46, bh = 90;
+        beginPath();
+        rect(bx, by, 10, bh);
+        fillPaint(linearGradient(0, by, 0, by + bh, mapColour(1.0f), mapColour(0.15f)));
+        fill();
+        for (int d = 0; d <= 48; d += 16)
+        {
+            char b[8];
+            std::snprintf(b, sizeof(b), "%d", -d);
+            label(bx + 16, by + bh * d / 48.0f, 8, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, b);
+        }
+        label(bx + 44, by + bh * 0.5f, 8, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, "dB");
+        drawMap();
+        drawLengthInfo();
+        drawMeters();
+    }
+
+    void drawMap()
+    {
+        const Rect& r = kMap;
+        updateMap();
+        beginPath();
+        rect(r.x, r.y, r.w, r.h);
+        fillPaint(imagePattern(r.x, r.y, r.w, r.h, 0.0f, fMap, 1.0f));
+        fill();
+
+        // axes: frequency (left), time (below)
+        const auto fy = [&](const double hz) { return r.y + r.h * (1.0f - static_cast<float>(spectrolite::uOfFreq(hz))); };
+        strokeWidth(1.0f);
+        beginPath();
+        for (const double hz : { 100.0, 1000.0, 10000.0 })
+        {
+            moveTo(r.x, fy(hz) + 0.5f);
+            lineTo(r.x + r.w, fy(hz) + 0.5f);
+        }
+        strokeColor(fT->grid);
+        stroke();
+        const char* const fnames[3] = { "100", "1k", "10k" };
+        const double fvals[3] = { 100.0, 1000.0, 10000.0 };
+        for (int j = 0; j < 3; ++j)
+            label(r.x - 5, fy(fvals[j]), 8, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, fnames[j]);
+        label(r.x - 5, r.y + 4, 8, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, "Hz");
+        const double L = mapLength();
+        double step = 0.01;
+        for (const double c : { 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0 })
+            if (L / c <= 10.0)
+            {
+                step = c;
+                break;
+            }
+        for (double t = 0.0; t <= L + 1e-9; t += step)
+        {
+            char b[16];
+            std::snprintf(b, sizeof(b), "%g", std::round(t * 1000.0) / 1000.0);
+            label(r.x + r.w * static_cast<float>(t / L), r.y + r.h + 8, 8, fT->faint,
+                  t == 0.0 ? ALIGN_LEFT | ALIGN_MIDDLE : ALIGN_CENTER | ALIGN_MIDDLE, b);
+        }
+        label(r.x + r.w, r.y + r.h + 18, 8, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, "s");
+        // where a response cut short fades out
+        if (fLength.fadeStart >= 0.0)
+        {
+            const float x = r.x + r.w * static_cast<float>(fLength.fadeStart / L);
+            beginPath();
+            for (float yy = r.y; yy < r.y + r.h; yy += 6.0f)
+            {
+                moveTo(x + 0.5f, yy);
+                lineTo(x + 0.5f, yy + 3.0f);
+            }
+            strokeColor(fT->gold);
+            stroke();
+            label(x + 4, r.y + 8, 8, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, "fade");
+        }
+    }
+
+    void drawLengthInfo()
+    {
+        const Rect& r = kLengthInfo;
+        char b[96], s0[24], s1[24];
+        label(r.x, r.y + 8, 10, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, "RESPONSE", 1);
+        if (fLength.silent)
+            std::snprintf(b, sizeof(b), "silent (LEVEL at -inf everywhere)");
+        else if (fLength.fadeStart < 0.0)
+        {
+            secondsText(fLength.length, s0, sizeof(s0));
+            std::snprintf(b, sizeof(b), "%s, every echo down to -90 dB", s0);
+        }
+        else
+        {
+            secondsText(fLength.natural, s0, sizeof(s0));
+            secondsText(fLength.fadeStart, s1, sizeof(s1));
+            std::snprintf(b, sizeof(b), "cut at 30 s (%s needed), fading from %s", s0, s1);
+        }
+        label(r.x, r.y + 26, 9.5f, fLength.fadeStart >= 0.0 ? fT->gold : fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b, 0.2f);
+        label(r.x, r.y + 42, 9.5f, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, "latency 256 samples", 0.2f);
+    }
+
+
+    // open preset list, drawn over everything: factory presets, a line, saved presets, a line,
+    // "Save current settings..."; the current preset is marked with a dot
+    void drawPresetMenu()
+    {
+        const float x = kPreset.x, w = kPreset.w, top = menuTop(), h = menuVisibleH();
+        beginPath();
+        rect(x - 10, top - 6, w + 20, h + 22);
+        roundedRect(x, top, w, h, 6);
+        pathWinding(CW);
+        fillPaint(boxGradient(x, top + 3, w, h, 8, 12, fT->panelShadow, transparent(fT->panelShadow)));
+        fill();
+        beginPath();
+        roundedRect(x, top, w, h, 6);
+        fillColor(fT->tipBg);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->tipEdge);
+        stroke();
+
+        save();
+        scissor(x, top + 1, w, h - 2);
+        for (int i = 0; i < static_cast<int>(fRows.size()); ++i)
+        {
+            const MenuRow& m = fRows[i];
+            const Rect r = rowRect(i);
+            if (r.y + r.h < top || r.y > top + h)
+                continue;
+            const float cy = r.y + r.h * 0.5f;
+            const bool hover = i == fMenuHover;
+            switch (m.kind)
+            {
+            case kRowHeader:
+                if (m.index == 1)
+                    menuLine(x, w, r.y + 5.0f);
+                label(x + 12, r.y + r.h - 9.0f, 8.5f, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE,
+                      m.index == 0 ? "FACTORY" : "USER", 1.5f);
+                break;
+            case kRowDivider:
+                menuLine(x, w, cy);
+                break;
+            case kRowNone:
+                label(x + 22, cy, 11, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, "none saved yet", 0.3f);
+                break;
+            case kRowSave:
+                if (hover)
+                    menuHighlight(r);
+                label(x + 12, cy, 12, hover ? fT->onAccent : fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "+", 0.0f);
+                label(x + 22, cy, 12, hover ? fT->onAccent : fT->dim, ALIGN_LEFT | ALIGN_MIDDLE,
+                      "Save current settings...", 0.3f);
+                break;
+            default:   // factory or saved preset
+            {
+                const bool user = m.kind == kRowUser;
+                const bool armed = user && i == fDeleteArmed;
+                if (hover)
+                    menuHighlight(r);
+                const Color c = hover ? fT->onAccent : isCurrentRow(m) ? fT->gold : fT->text;
+                if (isCurrentRow(m))
+                {
+                    beginPath();
+                    circle(x + 12, cy, 2.5f);
+                    fillColor(c);
+                    fill();
+                }
+                save();
+                intersectScissor(x, r.y, w - (armed ? 70.0f : user && hover ? 28.0f : 6.0f), r.h);
+                label(x + 22, cy, 12, c, ALIGN_LEFT | ALIGN_MIDDLE,
+                      user ? fUserNames[m.index].c_str() : kSpectrolitePresets[m.index].name, 0.5f);
+                restore();
+                if (user && (hover || armed))
+                {
+                    // cross: delete (first click arms, the second deletes)
+                    const Rect cr = crossRect(r);
+                    const float ccx = cr.x + cr.w * 0.5f;
+                    const Color xc = armed ? fT->ledOn : fMenuOnCross ? fT->onAccent : Color(fT->onAccent, fT->sel0, 0.45f);
+                    if (armed)
+                    {
+                        beginPath();
+                        roundedRect(cr.x + 3, r.y + 3, cr.w - 6, r.h - 6, 3);
+                        fillColor(fT->deep);
+                        fill();
+                        label(cr.x - 4, cy, 10, hover ? fT->onAccent : fT->hot, ALIGN_RIGHT | ALIGN_MIDDLE, "delete?", 0.5f);
+                    }
+                    beginPath();
+                    moveTo(ccx - 3.5f, cy - 3.5f);
+                    lineTo(ccx + 3.5f, cy + 3.5f);
+                    moveTo(ccx + 3.5f, cy - 3.5f);
+                    lineTo(ccx - 3.5f, cy + 3.5f);
+                    lineCap(ROUND);
+                    strokeWidth(1.6f);
+                    strokeColor(xc);
+                    stroke();
+                }
+                break;
+            }
+            }
+        }
+        restore();
+
+        // scroll bar when the list is longer than the window
+        if (fMenuContentH > h)
+        {
+            const float most = fMenuContentH - h;
+            const float bh = h * h / fMenuContentH;
+            beginPath();
+            roundedRect(x + w - 4, top + 2 + (h - 4 - bh) * (fMenuScroll / most), 2.5f, bh, 1.2f);
+            fillColor(fT->dim);
+            fill();
+        }
+    }
+
+    void menuLine(const float x, const float w, const float y)
+    {
+        beginPath();
+        moveTo(x + 8, y + 0.5f);
+        lineTo(x + w - 8, y + 0.5f);
+        strokeWidth(1.0f);
+        strokeColor(fT->tipEdge);
+        stroke();
+    }
+
+    void menuHighlight(const Rect& r)
+    {
+        beginPath();
+        roundedRect(r.x + 2, r.y + 1, r.w - 4, r.h - 2, 4);
+        fillPaint(linearGradient(0, r.y, 0, r.y + r.h, fT->sel0, fT->sel1));
+        fill();
+    }
+
+    // under the box while a name is typed: what Enter will do
+    void drawNamingHint()
+    {
+        bool error = false;
+        const char* const hint = namingHint(error);
+        const float w = 260.0f, pad = 10.0f, x = kPreset.x, y = kPreset.y + kPreset.h + 6.0f;
+        fontFaceId(fFont);
+        fontSize(10);
+        textLetterSpacing(0);
+        textAlign(ALIGN_LEFT | ALIGN_TOP);
+        float bounds[4];
+        textBoxBounds(0, 0, w - 2 * pad, hint, nullptr, bounds);
+        const float h = 26.0f + (bounds[3] - bounds[1]) + 6.0f;
+        beginPath();
+        roundedRect(x, y, w, h, 6);
+        fillColor(fT->tipBg);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(error ? fT->hot : fT->tipEdge);
+        stroke();
+        label(x + pad, y + 13, 11, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, "SAVE PRESET", 0.5f);
+        fontSize(10);
+        textLetterSpacing(0);
+        fillColor(error ? fT->hot : fT->text);
+        textAlign(ALIGN_LEFT | ALIGN_TOP);
+        textBox(x + pad, y + 24, w - 2 * pad, hint, nullptr);
+    }
+
+
+    void drawTooltip(const int hover)
+    {
+        char title[128];
+        const char* help;
+        Rect anchor;
+        if (hover >= kHoverListBase)
+        {
+            const ListDef& d = kLists[hover - kHoverListBase];
+            char v[64];
+            valueText(d.param, v, sizeof(v), true);
+            std::snprintf(title, sizeof(title), "%s  %s", d.label, v);
+            help = d.help;
+            anchor = d.box;
+        }
+        else if (hover < kHoverZoneBase)
+        {
+            const KnobDef& d = kKnobs[hover];
+            char v[80];
+            valueText(d.param, v, sizeof(v), true);
+            std::snprintf(title, sizeof(title), "%s  %s", d.label, v);
+            help = d.help;
+            const float r = d.r + 10;
+            anchor = { d.cx - r, d.cy - r, 2 * r, 2 * r };
+        }
+        else
+        {
+            const Zone& z = kZones[hover - kHoverZoneBase];
+            std::snprintf(title, sizeof(title), "%s", z.title);
+            help = z.help;
+            anchor = z.r;
+        }
+
+        const float w = 290.0f, pad = 10.0f;
+        fontFaceId(fFont);
+        fontSize(10);
+        textLetterSpacing(0);
+        textAlign(ALIGN_LEFT | ALIGN_TOP);
+        float bounds[4];
+        textBoxBounds(0, 0, w - 2 * pad, help, nullptr, bounds);
+        const float h = 26.0f + (bounds[3] - bounds[1]) + 6.0f;
+
+        float x = anchor.x + anchor.w * 0.5f - w * 0.5f;
+        x = std::fmin(std::fmax(x, 6.0f), kW - w - 6.0f);
+        float y = anchor.y + anchor.h + 6.0f;
+        if (y + h > kH - 4.0f)
+            y = anchor.y - h - 6.0f;
+
+        beginPath();
+        roundedRect(x, y, w, h, 6);
+        fillColor(fT->tipBg);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->tipEdge);
+        stroke();
+        label(x + pad, y + 13, 11, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, title, 0.5f);
+        fontSize(10);
+        textLetterSpacing(0);
+        fillColor(fT->text);
+        textAlign(ALIGN_LEFT | ALIGN_TOP);
+        textBox(x + pad, y + 24, w - 2 * pad, help, nullptr);
+    }
+
+    // ------------------------------------------------------------------ state
+
+    float fValues[kParamCount];
+    Rectangle<float> fBrandBounds;
+    DelayCurves fCurves;                 // the curves (state "curves")
+    DelayCurves fPresetCurves;           // those of the preset loaded (for the "*")
+    int fCurveSel = spectrolite::kCurveDelay;
+    // the settings heard and what follows from them (updateSettings)
+    spectrolite::Settings fSettings;
+    bool fHaveSettings = false;
+    spectrolite::Profiles fProfiles;
+    spectrolite::Length fLength;
+    // map of the echoes: image, and the theme it was made for (-1: to make again)
+    static const int kMapW = 350, kMapH = 111;   // half the size drawn
+    NanoImage fMap;
+    int fMapTheme = -1;
+    // curve editor: handle dragged or under the mouse, last click (double-click), frequency under the mouse
+    int fCurveDrag = kHitNone, fCurveDragIndex = -1;
+    int fCurveHoverKind = kHitNone, fCurveHoverIndex = -1;
+    int fCurveClickKind = kHitNone - 1, fCurveClickIndex = -1;
+    uint fCurveClickTime = 0;
+    float fCurveLastX = 0.0f, fCurveLastY = 0.0f;
+    float fMouseU = -1.0f;
+    int fTheme = SpectrolitePrefs::kThemeSchiller;
+    const Theme* fT = &kThemes[SpectrolitePrefs::kThemeSchiller];
+    FontId fFont = 0;
+    int fDrag = -1, fHover = -1, fEdit = -1;
+    int fList = -1, fListHover = -1;   // open list (kLists) and the row under the mouse
+    int fLastClickTarget = -1;
+    uint fLastClickTime = 0;
+    float fLastY = 0.0f;
+    // current preset: factory (fPreset) or saved (fPresetUser), its values when loaded (for the "*")
+    int fPreset = 0;
+    bool fPresetUser = false;
+    std::string fPresetName = kSpectrolitePresets[0].name;
+    float fPresetValues[kPresetParamCount];
+    // preset list
+    bool fMenuOpen = false;
+    std::vector<MenuRow> fRows;
+    std::vector<std::string> fUserNames;   // saved presets, read when the list opens
+    int fMenuHover = -1;                   // selectable row under the mouse (-1: none)
+    bool fMenuOnCross = false;             // the mouse is on the cross of that row
+    int fDeleteArmed = -1;                 // row whose cross was clicked once
+    float fMenuScroll = 0.0f, fMenuContentH = 0.0f;
+    // A / B sets: fSlot is live, the other is stored
+    struct Slot {
+        float values[kPresetParamCount];
+        float presetValues[kPresetParamCount];
+        DelayCurves curves, presetCurves;
+        int preset = 0;
+        bool user = false;
+        std::string name;
+        bool set = false;
+    };
+    Slot fSlots[2];
+    int fSlot = 0;
+    // name of a preset being saved
+    bool fNaming = false, fNameError = false;
+    std::string fNameText;
+    char fEditText[16] = { 0 };
+    bool fEditFresh = false;
+    // meters: repainted at most 30 times per second
+    bool fMetersChanged = false;
+    std::chrono::steady_clock::time_point fLastPaint;
+    std::mt19937 fRandom { std::random_device{}() };
+#ifdef SPECTROLITE_UI_DEMO_PRESET
+    bool fDemoPresetDone = false;
+#endif
+#ifdef SPECTROLITE_UI_DEMO_MENU
+    bool fDemoMenuDone = false;
+#endif
+#ifdef SPECTROLITE_UI_DEMO_CURVE
+    bool fDemoCurveDone = false;
+#endif
+
+    DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SpectroliteUI)
+};
+
+UI* createUI()
+{
+    return new SpectroliteUI();
+}
+
+END_NAMESPACE_DISTRHO
