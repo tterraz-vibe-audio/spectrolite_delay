@@ -1,0 +1,340 @@
+/*
+ * Spectrolite Delay - tests of the curves (Curve.hpp), of the response (DelayIR.hpp) and of its
+ * convolution (Convolver.hpp).
+ *
+ *   ./build/test_ir [--bench]
+ *
+ * Copyright (C) 2026 Spectrolite authors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+#include "Convolver.hpp"
+#include "DelayIR.hpp"
+
+#include <chrono>
+#include <complex>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+using namespace spectrolite;
+
+static int gFailures = 0, gChecks = 0;
+
+static void check(const bool ok, const char* const what, const double got = 0.0, const double want = 0.0)
+{
+    ++gChecks;
+    if (!ok)
+    {
+        ++gFailures;
+        std::printf("FAILED: %s (got %.9g, want %.9g)\n", what, got, want);
+    }
+}
+
+static void near(const double got, const double want, const double tol, const char* const what)
+{
+    check(std::fabs(got - want) <= tol, what, got, want);
+}
+
+static Curve flat(const float y) { return Curve(y); }
+
+static Curve line(const float y0, const float y1)
+{
+    Curve c;
+    c.y[0] = y0;
+    c.y[1] = y1;
+    return c;
+}
+
+static Settings basic(const double tauSeconds, const double g, const double fs = 48000.0)
+{
+    Settings s;
+    s.fs = fs;
+    s.rangeMs = 1000.0;
+    s.curves.c[kCurveDelay] = flat(static_cast<float>(tauSeconds));
+    s.curves.c[kCurveFeedback] = flat(static_cast<float>(g / kMaxFeedback));
+    s.curves.c[kCurveLevel] = flat(kLevelUnity);
+    return s;
+}
+
+static bool finite(const std::vector<float>& h)
+{
+    for (const float v : h)
+        if (!std::isfinite(v))
+            return false;
+    return true;
+}
+
+static double energy(const std::vector<float>& h, const size_t from, const size_t to)
+{
+    double e = 0.0;
+    for (size_t i = from; i < std::min(to, h.size()); ++i)
+        e += static_cast<double>(h[i]) * h[i];
+    return e;
+}
+
+// spectrum of h at f (direct sum)
+static std::complex<double> spectrum(const std::vector<float>& h, const double f, const double fs)
+{
+    std::complex<double> x = 0.0;
+    const std::complex<double> w = std::polar(1.0, -2.0 * M_PI * f / fs);
+    std::complex<double> z = 1.0;
+    for (size_t n = 0; n < h.size(); ++n)
+    {
+        x += static_cast<double>(h[n]) * z;
+        z *= w;
+        if ((n & 1023) == 1023)
+            z /= std::abs(z);
+    }
+    return x;
+}
+
+// group delay of h at f, s
+static double groupDelay(const std::vector<float>& h, const double f, const double fs, const double df)
+{
+    const std::complex<double> a = spectrum(h, f - df, fs), b = spectrum(h, f + df, fs);
+    return -std::arg(b / a) / (2.0 * M_PI * 2.0 * df);
+}
+
+static void testCurves()
+{
+    Curve c(0.5f);
+    check(c.insert(0.3f, 0.9f) == 1, "insert");
+    c.t[0] = 0.4f;
+    check(c.insert(0.3005f, 0.1f) == -1, "insert too close refused");
+    const std::string text = c.toString();
+    Curve d;
+    check(d.fromString(text.c_str()) && d == c, "curve text read back to the bit");
+    check(!d.fromString("0:0.5"), "invalid curve refused");
+    near(c.at(0.3), 0.9, 1e-7, "value at a point");
+    near(levelOf(kLevelUnity), 1.0, 1e-6, "0 dB at y = 10/11");
+    near(levelOf(1.0), std::pow(10.0, 6.0 / 20.0), 1e-9, "+6 dB at y = 1");
+    check(levelOf(0.0) == 0.0, "silence at y = 0");
+    near(freqOfU(0.5), std::sqrt(20.0 * 20000.0), 1e-9, "log scale");
+    DelayCurves a;
+    a.c[kCurveDelay] = c;
+    DelayCurves b;
+    check(b.fromString(a.toString().c_str()) && a == b, "curves text read back");
+    check(b.fromString("level=0:0.2:0 1:0.4:0") && b.c[kCurveDelay] == DelayCurves().c[kCurveDelay]
+              && b.c[kCurveLevel].y[1] == 0.4f, "curve left out at its default");
+    check(!b.fromString("delay=bad") && b == DelayCurves(), "invalid curves: defaults");
+}
+
+static void testPureDelay()
+{
+    const Response r = build(basic(0.1, 0.0));
+    check(finite(r.h), "pure delay finite");
+    near(r.h[4800], 1.0, 2e-3, "pure delay: echo at 100 ms");
+    near(energy(r.h, 0, r.h.size()) - r.h[4800] * static_cast<double>(r.h[4800]), 0.0, 1e-5,
+         "pure delay: nothing else");
+    near(r.len.length, 0.1 + 0.05 + 0.002, 1e-7, "pure delay: length");
+}
+
+static void testIdentity()
+{
+    const Response r = build(basic(0.0, 0.0));
+    near(r.h[0], 1.0, 1e-5, "identity: h[0] = 1");
+    near(energy(r.h, 1, r.h.size()), 0.0, 1e-9, "identity: nothing else");
+}
+
+static void testEchoes()
+{
+    for (const double fs : { 44100.0, 48000.0, 96000.0 })
+    {
+        Settings s = basic(0.0, 0.5, fs);
+        s.rangeMs = 800.0;
+        s.curves.c[kCurveDelay] = flat(0.125f);   // 100 ms: whole samples at the three rates
+        const Response r = build(s);
+        check(finite(r.h), "echoes finite");
+        const double d = std::round(0.1 * fs);
+        for (int n = 0; n < 12; ++n)
+            near(r.h[static_cast<size_t>((n + 1) * d)], std::pow(0.5, n), 1e-4, "echo n at a g^n");
+        near(energy(r.h, 0, static_cast<size_t>(d) - 10), 0.0, 1e-10, "echoes: nothing before the first");
+        // last echo above -90 dB: 0.5^n >= 10^-4.5 -> n = 14, at 15 x 0.1 s
+        near(r.len.natural, 15 * 0.1 * 1.02 + 0.05, 1e-9, "echoes: natural length");
+    }
+}
+
+static void testLevelAndFeedbackCurves()
+{
+    // level -12 dB, feedback 0.3: echo n at 10^(-12/20) 0.3^n
+    Settings s = basic(0.0, 0.3);
+    s.curves.c[kCurveDelay] = flat(0.0625f);
+    s.curves.c[kCurveLevel] = flat(static_cast<float>(48.0 / 66.0));
+    const Response r = build(s);
+    for (int n = 0; n < 6; ++n)
+        near(r.h[static_cast<size_t>((n + 1) * 3000)], std::pow(10.0, -12.0 / 20.0) * std::pow(0.3, n), 1e-4,
+             "level and feedback of echo n");
+}
+
+static void testGroupDelay()
+{
+    // delay from 300 ms (20 Hz) to 20 ms (20 kHz), curved; no feedback
+    Settings s = basic(0.0, 0.0);
+    s.curves.c[kCurveDelay] = line(0.3f, 0.02f);
+    s.curves.c[kCurveDelay].t[0] = 0.5f;
+    const Response r = build(s);
+    check(finite(r.h), "chirp finite");
+    const Profiles p = profiles(s);
+    double worst = 0.0;
+    for (const double f : { 50.0, 100.0, 300.0, 1000.0, 3000.0, 8000.0, 15000.0 })
+    {
+        const double want = Profiles::at(p.tau, uOfFreq(f));
+        const double got = groupDelay(r.h, f, s.fs, 0.25);
+        worst = std::max(worst, std::fabs(got - want));
+        near(got, want, 1e-4, "group delay of the chirp");
+        near(std::abs(spectrum(r.h, f, s.fs)), 1.0, 1e-3, "chirp: unit gain");
+    }
+    std::printf("  chirp: worst group delay error %.3g ms\n", worst * 1e3);
+    // with feedback 0.5: second echo at twice the delay
+    s.curves.c[kCurveFeedback] = flat(static_cast<float>(0.5 / kMaxFeedback));
+    const Response e = build(s);
+    check(finite(e.h), "feedback chirp finite");
+}
+
+static void testSync()
+{
+    Settings s = basic(0.0, 0.0);
+    s.sync = true;
+    s.bpm = 120.0;
+    s.rangeBeats = 4.0;
+    s.gridBeats = 0.25;
+    near(delaySeconds(s, 1.1 / 4.0), 0.5, 1e-12, "sync: 1.1 beat rounded to 1 beat");
+    near(delaySeconds(s, 0.3 / 4.0), 0.125, 1e-12, "sync: 0.3 beat rounded to 1/4 beat");
+    s.curves.c[kCurveDelay] = flat(static_cast<float>(0.76 / 4.0));   // 3/4 beat: 375 ms
+    const Response r = build(s);
+    near(r.h[18000], 1.0, 1e-4, "sync: echo at 3/4 beat");
+}
+
+static void testLevelMinimumPhase()
+{
+    // 0 dB up to 1 kHz, -60 dB above (steep); echo at 50 ms
+    Settings s = basic(0.05, 0.0);
+    Curve& lv = s.curves.c[kCurveLevel];
+    lv.y[0] = lv.y[1] = kLevelUnity;
+    lv.insert(static_cast<float>(uOfFreq(1000.0)), kLevelUnity);
+    lv.insert(static_cast<float>(uOfFreq(1000.0)) + 0.01f, 0.0f);
+    lv.y[lv.count - 1] = 0.0f;
+    const Response r = build(s);
+    check(finite(r.h), "low-pass echo finite");
+    const double total = energy(r.h, 0, r.h.size());
+    const double before = energy(r.h, 0, 2400 - 48);
+    check(before < 1e-6 * total, "low-pass echo: nothing before it (minimum phase)", before / total, 1e-6);
+    near(std::abs(spectrum(r.h, 200.0, s.fs)), 1.0, 1e-2, "low-pass echo: pass band");
+    check(std::abs(spectrum(r.h, 5000.0, s.fs)) < 2e-3, "low-pass echo: stop band",
+          std::abs(spectrum(r.h, 5000.0, s.fs)), 2e-3);
+    // smoothing keeps it right
+    s.smooth = 0.5;
+    const Response m = build(s);
+    near(std::abs(spectrum(m.h, 100.0, s.fs)), 1.0, 1e-2, "smoothed low-pass: pass band");
+}
+
+static void testCutShort()
+{
+    // 1 s, feedback 0.95: about 175 echoes above -90 dB, cut at 30 s
+    Settings s = basic(0.0, 0.95);
+    s.curves.c[kCurveDelay] = flat(0.5f);
+    s.rangeMs = 2000.0;
+    const Response r = build(s);
+    check(finite(r.h), "cut short finite");
+    check(r.len.fadeStart > 0.0 && r.len.natural > 30.0, "cut short: faded", r.len.natural, 30.0);
+    near(static_cast<double>(r.h.size()), 30.0 * s.fs, 1.0, "cut short: 30 s");
+    for (int n = 0; n < 20; ++n)
+        near(r.h[static_cast<size_t>((n + 1) * s.fs)], std::pow(0.95, n), 1e-4, "cut short: echo n before the fade");
+    // nothing wrapped around before the first echo, almost nothing at the end
+    const double e = energy(r.h, 0, r.h.size());
+    check(energy(r.h, 0, static_cast<size_t>(0.99 * s.fs)) < 1e-12 * e, "cut short: nothing wrapped around");
+    const double last = r.h[static_cast<size_t>(29 * s.fs)];
+    const double want = std::pow(0.95, 28) * std::pow(10.0, -80.0 / 20.0 * (29.0 - 26.0) / 4.0);
+    near(last, want, 1e-3 * want + 1e-9, "cut short: echo in the fade");
+}
+
+static void testSilence()
+{
+    Settings s = basic(0.2, 0.5);
+    s.curves.c[kCurveLevel] = flat(0.0f);
+    const Response r = build(s);
+    check(r.len.silent && r.h.size() == 1 && r.h[0] == 0.0f, "silence");
+}
+
+// the response through the convolver: the impulse comes out delayed by the latency
+static void testConvolver()
+{
+    using namespace SpectroliteConv;
+    Settings s = basic(0.0, 0.6);
+    s.curves.c[kCurveDelay] = line(0.4f, 0.05f);
+    const Response r = build(s);
+    const double fs = s.fs;
+    Setups setups(kHeadBlock, tailBlock(fs));
+    Engine eng;
+    const int n = static_cast<int>(r.h.size());
+    eng.configure(&setups, n);
+    const float* h[2][2] = { { r.h.data(), nullptr }, { nullptr, r.h.data() } };
+    eng.setNow(new IRSet(setups, h, n));
+    const int total = n + 4096, block = 333;
+    std::vector<float> inL(total, 0.0f), inR(total, 0.0f), outL(total), outR(total), dL(total), dR(total);
+    inL[0] = 1.0f;
+    inR[7] = -0.5f;
+    for (int at = 0; at < total; at += block)
+    {
+        const int k = std::min(block, total - at);
+        const float* in[2] = { inL.data() + at, inR.data() + at };
+        float* wet[2] = { outL.data() + at, outR.data() + at };
+        float* dry[2] = { dL.data() + at, dR.data() + at };
+        eng.process(in, wet, dry, k);
+    }
+    const int lat = eng.latency();
+    double errL = 0.0, errR = 0.0;
+    for (int i = 0; i + lat < total && i < n; ++i)
+    {
+        errL = std::max(errL, static_cast<double>(std::fabs(outL[i + lat] - r.h[i])));
+        if (i >= 7)
+            errR = std::max(errR, static_cast<double>(std::fabs(outR[i + lat] + 0.5f * r.h[i - 7])));
+    }
+    near(errL, 0.0, 1e-5, "convolver: left = response");
+    near(errR, 0.0, 1e-5, "convolver: right = response");
+    near(dL[lat], 1.0, 0.0, "convolver: dry delayed by the latency");
+}
+
+static void bench()
+{
+    struct Case { const char* name; Settings s; };
+    Settings a = basic(0.0, 0.5);
+    a.curves.c[kCurveDelay] = line(0.4f, 0.05f);
+    Settings b = basic(0.0, 0.9);
+    b.curves.c[kCurveDelay] = line(0.1f, 1.0f);
+    b.rangeMs = 2000.0;
+    b.smooth = 0.3;
+    Settings c = basic(0.0, 0.95);
+    c.curves.c[kCurveDelay] = flat(1.0f);
+    c.rangeMs = 2000.0;
+    c.curves.c[kCurveLevel] = line(kLevelUnity, 0.5f);
+    const Case cases[] = { { "chirp 0.4-0.05 s, g 0.5", a }, { "0.2-2 s, g 0.9, smooth", b },
+                           { "2 s, g 0.95, level curve (30 s cut)", c } };
+    for (const Case& k : cases)
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        const Response r = build(k.s);
+        const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("  build %-38s %6.1f ms, length %6.2f s, FFT 2^%d\n", k.name, dt * 1e3,
+                    r.h.size() / k.s.fs, static_cast<int>(std::log2(r.fftSize)));
+    }
+}
+
+int main(int argc, char** argv)
+{
+    testCurves();
+    testPureDelay();
+    testIdentity();
+    testEchoes();
+    testLevelAndFeedbackCurves();
+    testGroupDelay();
+    testSync();
+    testLevelMinimumPhase();
+    testCutShort();
+    testSilence();
+    testConvolver();
+    if (argc > 1 && std::strcmp(argv[1], "--bench") == 0)
+        bench();
+    std::printf("test_ir: %d checks, %d failed\n", gChecks, gFailures);
+    return gFailures ? 1 : 0;
+}

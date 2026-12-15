@@ -1,0 +1,200 @@
+/*
+ * Spectrolite Delay - parameters, states and presets, shared by the DSP, the UI and the tests.
+ *
+ * Copyright (C) 2026 Spectrolite authors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+#ifndef SPECTROLITE_PARAMS_HPP_INCLUDED
+#define SPECTROLITE_PARAMS_HPP_INCLUDED
+
+#include "DelayIR.hpp"
+
+#include <cmath>
+#include <cstddef>
+
+#ifndef M_PI
+# define M_PI 3.14159265358979323846
+#endif
+
+enum SpectroliteParam {
+    // inputs
+    kParamRange = 0,      // delay at the top of the curve, free, ms
+    kParamSync,           // 1: delays in beats of the tempo
+    kParamBeats,          // delay at the top of the curve with Sync (kBeatRanges)
+    kParamGrid,           // steps of the delays with Sync (kGrids)
+    kParamTempo,          // tempo with Sync when the host gives none, BPM
+    kParamSmooth,         // smoothing of the curves, octaves (standard deviation)
+    kParamLowCut,         // high-pass on the wet signal, Hz (minimum = off)
+    kParamHighCut,        // low-pass on the wet signal, Hz (maximum = off)
+    kParamWidth,          // stereo width of the wet signal, %
+    kParamMix,            // dry / wet, % (equal power)
+    kParamOutput,         // output gain, dB
+    kParamBypass,         // host bypass
+    // outputs
+    kParamMeterIn,        // input peak, dBFS
+    kParamMeterWet,       // wet peak, dBFS
+    kParamMeterOut,       // output peak, dBFS
+    kParamTempoUsed,      // tempo of the delays with Sync: the host's, or Tempo, BPM
+    kParamCount
+};
+
+static const int kParamFirstOutput = kParamMeterIn;
+
+struct SpectroliteRange { float min, max, def; };
+
+static const SpectroliteRange kSpectroliteRanges[kParamCount] = {
+    {   10.0f,  4000.0f,  1000.0f },   // range, ms
+    {    0.0f,     1.0f,     0.0f },   // sync
+    {    0.0f,     6.0f,     4.0f },   // beats: 4
+    {    0.0f,     6.0f,     3.0f },   // grid: 1/16
+    {   40.0f,   240.0f,   120.0f },   // tempo, BPM
+    {    0.0f,     1.0f,     0.0f },   // smooth, octaves
+    {   20.0f,  1000.0f,    20.0f },   // low cut, Hz (20 = off)
+    { 1000.0f, 20000.0f, 20000.0f },   // high cut, Hz (20000 = off)
+    {    0.0f,   200.0f,   100.0f },   // width, %
+    {    0.0f,   100.0f,    40.0f },   // mix, %
+    {  -24.0f,    12.0f,     0.0f },   // output, dB
+    {    0.0f,     1.0f,     0.0f },   // bypass
+    {  -60.0f,     6.0f,   -60.0f },   // meter in
+    {  -60.0f,     6.0f,   -60.0f },   // meter wet
+    {  -60.0f,     6.0f,   -60.0f },   // meter out
+    {    0.0f,   240.0f,   120.0f },   // tempo used
+};
+
+static const float kLowCutOff = 20.0f;       // low cut at its minimum: no filter
+static const float kHighCutOff = 20000.0f;   // high cut at its maximum: no filter
+
+// delay at the top of the curve with Sync, beats (quarter notes)
+static const double kBeatRanges[] = { 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0 };
+static const char* const kBeatNames[] = { "1/4", "1/2", "1", "2", "4", "8", "16" };
+static const int kBeatCount = 7;
+// steps of the delays with Sync, beats (0: none)
+static const double kGrids[] = { 0.0, 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.5, 1.0 };
+static const char* const kGridNames[] = { "off", "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4" };
+static const int kGridCount = 7;
+
+static const double kMaxLength = 30.0;   // s, longest response
+
+// Parameters of the response: a change rebuilds it (if the settings change)
+static inline bool isIRParam(const int i)
+{
+    return i == kParamRange || i == kParamSync || i == kParamBeats || i == kParamGrid || i == kParamTempo
+        || i == kParamSmooth;
+}
+
+// States saved with the project: the A/B sets (written by the UI, ignored by the DSP) and the curves
+enum { kStateAB = 0, kStateCurves, kStateCount };
+static const char* const kStateKeys[kStateCount] = { "ab", "curves" };
+
+namespace SpectroliteLaw {
+
+// equal-power mix: wet = sin(pi/2 m), dry = cos(pi/2 m), exact at both ends
+static inline float wetGain(const float percent)
+{
+    const float m = std::fmin(std::fmax(percent * 0.01f, 0.0f), 1.0f);
+    return m >= 1.0f ? 1.0f : m <= 0.0f ? 0.0f : static_cast<float>(std::sin(0.5 * M_PI * m));
+}
+
+static inline float dryGain(const float percent)
+{
+    const float m = std::fmin(std::fmax(percent * 0.01f, 0.0f), 1.0f);
+    return m >= 1.0f ? 0.0f : m <= 0.0f ? 1.0f : static_cast<float>(std::cos(0.5 * M_PI * m));
+}
+
+static inline int choice(const float v, const int count)
+{
+    const int i = static_cast<int>(std::lround(v));
+    return i < 0 ? 0 : i >= count ? count - 1 : i;
+}
+
+// tempo of the delays: the host's if it gives one (> 0), otherwise Tempo
+static inline double tempo(const float* const p, const double hostBpm)
+{
+    return hostBpm > 0.0 ? hostBpm : p[kParamTempo];
+}
+
+// settings of the response
+static inline spectrolite::Settings settings(const float* const p, const spectrolite::DelayCurves& curves,
+                                             const double hostBpm, const double fs)
+{
+    spectrolite::Settings s;
+    s.curves = curves;
+    s.rangeMs = p[kParamRange];
+    s.sync = p[kParamSync] > 0.5f;
+    s.rangeBeats = kBeatRanges[choice(p[kParamBeats], kBeatCount)];
+    s.gridBeats = kGrids[choice(p[kParamGrid], kGridCount)];
+    s.bpm = s.sync ? tempo(p, hostBpm) : 120.0;   // without Sync the tempo plays no part
+    s.smooth = p[kParamSmooth];
+    s.maxLength = kMaxLength;
+    s.fs = fs;
+    return s;
+}
+
+}   // namespace SpectroliteLaw
+
+static inline bool operator==(const spectrolite::Settings& a, const spectrolite::Settings& b)
+{
+    return a.curves == b.curves && a.rangeMs == b.rangeMs && a.sync == b.sync && a.rangeBeats == b.rangeBeats
+        && a.gridBeats == b.gridBeats && a.bpm == b.bpm && a.smooth == b.smooth && a.maxLength == b.maxLength
+        && a.fs == b.fs;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Factory presets: values of all the inputs (the bypass slot is ignored) and the curves.  Set from
+// the listening renders of step 1 (tools/ecoute.sh) and from the laws, not all by ear.
+// u of a frequency (Curve.hpp): 100 Hz 0.233, 200 Hz 0.333, 500 Hz 0.466, 1 kHz 0.566,
+// 2 kHz 0.667, 5 kHz 0.799, 10 kHz 0.900.
+
+static const int kPresetParamCount = kParamFirstOutput;
+
+// the bypass is not part of a preset, nor of the A / B sets
+static inline bool isPresetParam(const int i) { return i >= 0 && i < kPresetParamCount && i != kParamBypass; }
+
+struct SpectrolitePreset {
+    const char* name;
+    float values[kPresetParamCount];
+    const char* curves;   // DelayCurves::toString; curves left out at their default
+};
+
+struct SpectroliteSetting { int param; float value; };
+
+// the defaults, then the given settings
+template <size_t N>
+static SpectrolitePreset makePreset(const char* name, const SpectroliteSetting (&settings)[N], const char* curves)
+{
+    SpectrolitePreset p;
+    p.name = name;
+    p.curves = curves;
+    for (int i = 0; i < kPresetParamCount; ++i)
+        p.values[i] = kSpectroliteRanges[i].def;
+    for (size_t k = 0; k < N; ++k)
+        p.values[settings[k].param] = settings[k].value;
+    return p;
+}
+
+static const SpectroliteSetting kNone[] = { { kParamBypass, 0.0f } };
+
+static const SpectrolitePreset kSpectrolitePresets[] = {
+    makePreset("Default", kNone, ""),
+    makePreset("Rain down", { { kParamMix, 45 } },
+               "delay=0:0.6:0 1:0.1:0|feedback=0:0.5263:0 1:0.5263:0"),
+    makePreset("Rise up", { { kParamMix, 45 } },
+               "delay=0:0.1:0 1:0.6:0|feedback=0:0.5263:0 1:0.5263:0"),
+    makePreset("Dispersion zap", { { kParamRange, 50 }, { kParamMix, 100 }, { kParamOutput, -5 } },
+               "delay=0:0.8:0 0.6667:0:0 1:0:0|feedback=0:0:0 1:0:0"),
+    makePreset("Laser", { { kParamRange, 200 }, { kParamMix, 60 }, { kParamOutput, -3 } },
+               "delay=0:1:0.6 0.8:0:0 1:0:0|feedback=0:0.3:0 1:0.3:0"),
+    makePreset("Tempo bands", { { kParamSync, 1 }, { kParamBeats, 2 }, { kParamSmooth, 0.15f }, { kParamMix, 45 } },
+               "delay=0:0.25:0 0.466:0.25:0 0.476:0.5:0 0.667:0.5:0 0.677:0.75:0 1:0.75:0"
+               "|feedback=0:0.58:0 1:0.58:0"),
+    makePreset("Bass echo only", { { kParamRange, 1000 }, { kParamMix, 40 } },
+               "delay=0:0.375:0 1:0.375:0|feedback=0:0.5263:0 1:0.5263:0"
+               "|level=0:0.90909:0 0.333:0.90909:0 0.466:0:0 1:0:0"),
+    makePreset("Long highs", { { kParamSmooth, 0.3f }, { kParamMix, 40 } },
+               "delay=0:0.25:0 1:0.25:0|feedback=0:0.2:0 0.566:0.4:0 1:0.9:0|level=0:0.818:0 0.566:0.90909:0 1:0.90909:0"),
+    makePreset("Send (100 % wet)", { { kParamLowCut, 60 }, { kParamMix, 100 } }, ""),
+};
+
+static const int kSpectrolitePresetCount = sizeof(kSpectrolitePresets) / sizeof(kSpectrolitePresets[0]);
+
+#endif
