@@ -248,6 +248,50 @@ static void testCutShort()
     near(last, want, 1e-3 * want + 1e-9, "cut short: echo in the fade");
 }
 
+static void testPingPong()
+{
+    // echo n at (n + 1) 100 ms, 0.5^n: even ones in h, odd ones in h2; h + h2 = the response
+    Settings s = basic(0.0, 0.5);
+    s.rangeMs = 800.0;
+    s.curves.c[kCurveDelay] = flat(0.125f);
+    const Response one = build(s);
+    s.pingPong = true;
+    const Response pp = build(s);
+    check(pp.h.size() == one.h.size() && pp.h2.size() == one.h.size(), "ping-pong: two responses, same length");
+    check(one.h2.empty(), "no ping-pong: one response");
+    for (int n = 0; n < 10; ++n)
+    {
+        const size_t at = static_cast<size_t>((n + 1) * 4800);
+        near((n % 2 == 0 ? pp.h : pp.h2)[at], std::pow(0.5, n), 1e-4, "ping-pong: echo n on its side");
+        near((n % 2 == 0 ? pp.h2 : pp.h)[at], 0.0, 1e-4, "ping-pong: nothing on the other side");
+    }
+    double worst = 0.0;
+    for (size_t i = 0; i < one.h.size(); ++i)
+        worst = std::max(worst, std::fabs(static_cast<double>(pp.h[i]) + pp.h2[i] - one.h[i]));
+    check(worst < 1e-5, "ping-pong: the two sides sum to the response", worst, 1e-5);
+    // cut short (feedback 0.95, 1 s, a chirp, a level curve): the sides still sum to the response
+    Settings c = basic(0.0, 0.95);
+    c.rangeMs = 2000.0;
+    c.curves.c[kCurveDelay] = line(0.5f, 0.3f);
+    c.curves.c[kCurveLevel] = line(kLevelUnity, 0.8f);
+    const Response cOne = build(c);
+    c.pingPong = true;
+    const Response cPp = build(c);
+    check(cOne.len.fadeStart > 0.0 && finite(cPp.h) && finite(cPp.h2), "ping-pong cut short: faded, finite");
+    worst = 0.0;
+    double peak = 0.0;
+    for (size_t i = 0; i < cOne.h.size(); ++i)
+    {
+        worst = std::max(worst, std::fabs(static_cast<double>(cPp.h[i]) + cPp.h2[i] - cOne.h[i]));
+        peak = std::max(peak, std::fabs(static_cast<double>(cOne.h[i])));
+    }
+    check(worst < 1e-5 * peak, "ping-pong cut short: the sides sum to the response", worst / peak, 1e-5);
+    // one side starts at the first echo, the other at the second (600 ms at 20 kHz: 1.2 s); the
+    // chirp spreads a little before each echo (-56 dB of energy on both sides)
+    const double early = energy(cPp.h2, 0, static_cast<size_t>(1.15 * c.fs)) / energy(cPp.h2, 0, cPp.h2.size());
+    check(early < 1e-5, "ping-pong cut short: nothing odd before the second echo", early, 1e-5);
+}
+
 static void testSilence()
 {
     Settings s = basic(0.2, 0.5);
@@ -331,6 +375,7 @@ int main(int argc, char** argv)
     testSync();
     testLevelMinimumPhase();
     testCutShort();
+    testPingPong();
     testSilence();
     testConvolver();
     if (argc > 1 && std::strcmp(argv[1], "--bench") == 0)

@@ -8,7 +8,8 @@
  *
  * Cases: defaults; curves loaded as a project does (before activation) and saved again; curves
  * and parameters changed while running (rebuilt by the thread of the plugin, crossfaded); Sync on
- * the tempo of the host; Sync on Tempo without host tempo.  Prints one line per case; exit 1 on
+ * the tempo of the host; Sync on Tempo without host tempo; pre-delay, free and on the tempo;
+ * ping-pong (half the impulse, the mono sum: even echoes left, odd ones right).  Prints one line per case; exit 1 on
  * a failure.
  *
  * Copyright (C) 2026 Spectrolite authors
@@ -160,7 +161,10 @@ public:
                           : !c.projectCurves.empty() ? c.projectCurves.c_str() : nullptr);
         const spectrolite::Response resp = spectrolite::build(SpectroliteLaw::settings(pv, curves, c.hostBpm, kRate));
         const float wg = SpectroliteLaw::wetGain(pv[kParamMix]), dg = SpectroliteLaw::dryGain(pv[kParamMix]);
-        const long n = static_cast<long>(std::min<size_t>(resp.h.size(), static_cast<size_t>(3.0 * kRate))) + latency;
+        const bool pingPong = pv[kParamPingPong] > 0.5f;
+        const long pre = std::lround(SpectroliteLaw::preDelay(pv, c.hostBpm) * kRate);
+        const long kept = static_cast<long>(std::min<size_t>(resp.h.size(), static_cast<size_t>(3.0 * kRate)));
+        const long n = kept + pre + latency;
         std::vector<float> outL, outR;
         for (long k = 0; k < n; k += kBlock)
         {
@@ -173,11 +177,14 @@ public:
             outR.insert(outR.end(), orr.begin(), orr.end());
         }
         double err = 0.0;
-        for (long i = 0; i + latency < static_cast<long>(outL.size()) && i < static_cast<long>(resp.h.size()); ++i)
+        for (long i = 0; i + latency < static_cast<long>(outL.size()) && i < kept + pre; ++i)
         {
-            const double want = wg * resp.h[i] + (i == 0 ? dg : 0.0f);
-            err = std::max(err, std::fabs(outL[i + latency] - want));
-            err = std::max(err, static_cast<double>(std::fabs(outR[i + latency])));
+            const long j = i - pre;   // in the response
+            const bool in = j >= 0 && j < static_cast<long>(resp.h.size());
+            const double wantL = (in ? wg * (pingPong ? 0.5 * resp.h[j] : resp.h[j]) : 0.0) + (i == 0 ? dg : 0.0);
+            const double wantR = in && pingPong ? wg * 0.5 * resp.h2[j] : 0.0;
+            err = std::max(err, std::fabs(outL[i + latency] - wantL));
+            err = std::max(err, std::fabs(outR[i + latency] - wantR));
         }
         saved = saveState(st, plugin);
         plugin->stop_processing(plugin);
@@ -265,6 +272,13 @@ int main(int argc, char** argv)
     cases.push_back({ "sync, Tempo 100 without host",
                       { { kParamMix, 100.0f }, { kParamSync, 1.0f }, { kParamTempo, 100.0f }, { kParamGrid, 5.0f } },
                       bands, "", 0.0 });
+    cases.push_back({ "pre-delay 123.4 ms", { { kParamMix, 70.0f }, { kParamPreDelay, 123.4f } }, rain, "", 0.0 });
+    cases.push_back({ "pre-delay 0.8 beat: 3/4 (grid 1/16), host 140",
+                      { { kParamMix, 100.0f }, { kParamSync, 1.0f }, { kParamPreBeats, 0.8f }, { kParamGrid, 3.0f } },
+                      bands, "", 140.0 });
+    cases.push_back({ "ping-pong", { { kParamMix, 100.0f }, { kParamPingPong, 1.0f } }, rain, "", 0.0 });
+    cases.push_back({ "ping-pong, pre-delay, changed while running",
+                      { { kParamMix, 50.0f }, { kParamPingPong, 1.0f }, { kParamPreDelay, 40.0f } }, "", rain, 0.0 });
     int failures = 0;
     for (const Case& c : cases)
     {

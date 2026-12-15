@@ -11,9 +11,12 @@
  * A delay whose time, feedback and level are drawn over the frequency (state "curves",
  * Curve.hpp).  The delay is a linear filter whose impulse response is computed from the curves
  * (DelayIR.hpp) and played by convolution.  Signal flow:
- *   (L, R) -> convolution, L -> L and R -> R with the same response (Convolver.hpp; latency
- *   256 samples, reported to the host) -> low cut -> high cut -> width -> wet;
- *   out = wet x sin(pi/2 mix) + dry x cos(pi/2 mix) (dry delayed by the latency)
+ *   (L, R) -> ring buffer -> pre-delay (a tap; a change crossfades two taps in 20 ms) -> with
+ *   Ping-pong, the mono sum (L + R) / 2 on both inputs (crossfaded in 20 ms) -> convolution,
+ *   L -> L and R -> R with the same response, or with Ping-pong the even echoes left and the
+ *   odd ones right (Convolver.hpp; latency 256 samples, reported to the host) -> low cut ->
+ *   high cut -> width -> wet;
+ *   out = wet x sin(pi/2 mix) + dry x cos(pi/2 mix) (dry: the ring buffer read the latency back)
  *   -> output gain -> bypass crossfade (to the delayed dry signal: same latency).
  *
  * A change of the curves, of a parameter of the response (isIRParam) or, with Sync, of the
@@ -189,7 +192,7 @@ public:
         fStates[kStateCurves] = fCurves.toString().c_str();
         fLowCut.highPass = true;
         fHighCut.highPass = false;
-        setLatency(SpectroliteConv::kHeadBlock);
+        setLatency(static_cast<uint32_t>(fLatency));
         if (isDummyInstance())
             return;   // asked for its description only: no buffers, no thread
         allocate();
@@ -253,6 +256,12 @@ protected:
             break;
         case kParamTempo:  set(p, "Tempo", "tempo", "BPM"); break;
         case kParamSmooth: set(p, "Smooth", "smooth", "oct"); break;
+        case kParamPreDelay: set(p, "Pre-delay", "predelay", "ms"); break;
+        case kParamPreBeats: set(p, "Pre-delay (beats)", "prebeats", ""); break;
+        case kParamPingPong:
+            set(p, "Ping-pong", "pingpong", "");
+            p.hints |= kParameterIsBoolean | kParameterIsInteger;
+            break;
         case kParamLowCut:
             set(p, "Low cut", "lowcut", "Hz");
             p.hints |= kParameterIsLogarithmic;
@@ -380,6 +389,12 @@ protected:
             return;
         hostTempo();
         setTargets(true);
+        const int pre = preDelayTarget();
+        if (fPreLeft == 0 && pre != fPreCur)
+        {
+            fPreNext = pre;
+            fPreLeft = fPreFade;
+        }
 
         float peakIn = 0.0f, peakWet = 0.0f, peakOut = 0.0f;
         float wet[2][kChunk], dry[2][kChunk];
@@ -388,9 +403,12 @@ protected:
         {
             const int n = static_cast<int>(std::min<uint32_t>(frames - done, kChunk));
             const float* const in[2] = { inputs[0] + done, inputs[1] + done };
+            float conv[2][kChunk];
+            feed(in, conv, dry, n);
+            const float* const c[2] = { conv[0], conv[1] };
             float* const w[2] = { wet[0], wet[1] };
-            float* const d[2] = { dry[0], dry[1] };
-            fEngine.process(in, w, d, n);
+            float* const unused[2] = { conv[0], conv[1] };   // the convolver's own dry: not used
+            fEngine.process(c, w, unused, n);
             float* const outL = outputs[0] + done;
             float* const outR = outputs[1] + done;
 
@@ -446,6 +464,54 @@ protected:
 
 private:
     static const int kChunk = 256;
+
+    // the inputs through the ring buffer: conv, the input of the convolution (pre-delay, mono sum
+    // with ping-pong), and dry, the input the latency back
+    void feed(const float* const in[2], float conv[2][kChunk], float dry[2][kChunk], const int n)
+    {
+        const size_t mask = fRingMask;
+        for (int i = 0; i < n; ++i)
+        {
+            fRing[0][fWrite] = in[0][i];
+            fRing[1][fWrite] = in[1][i];
+            const size_t back = (fWrite - static_cast<size_t>(fLatency)) & mask;
+            dry[0][i] = fRing[0][back];
+            dry[1][i] = fRing[1][back];
+            float x[2];
+            const size_t a = (fWrite - static_cast<size_t>(fPreCur)) & mask;
+            if (fPreLeft > 0)
+            {
+                const float g = 1.0f - static_cast<float>(fPreLeft) / static_cast<float>(fPreFade);
+                const size_t b = (fWrite - static_cast<size_t>(fPreNext)) & mask;
+                for (int ch = 0; ch < 2; ++ch)
+                    x[ch] = fRing[ch][a] + g * (fRing[ch][b] - fRing[ch][a]);
+                if (--fPreLeft == 0)
+                    fPreCur = fPreNext;
+            }
+            else
+            {
+                x[0] = fRing[0][a];
+                x[1] = fRing[1][a];
+            }
+            const float m = fMono.next();
+            if (m != 0.0f)
+            {
+                const float mono = 0.5f * (x[0] + x[1]);
+                x[0] += m * (mono - x[0]);
+                x[1] += m * (mono - x[1]);
+            }
+            conv[0][i] = x[0];
+            conv[1][i] = x[1];
+            fWrite = (fWrite + 1) & mask;
+        }
+    }
+
+    // pre-delay of the settings, samples (at most what the ring buffer holds)
+    int preDelayTarget() const
+    {
+        const double t = SpectroliteLaw::preDelay(fParams, fHostBpm.load(std::memory_order_relaxed));
+        return static_cast<int>(std::min<long>(std::lround(t * getSampleRate()), fMaxPre));
+    }
 
     static void set(Parameter& p, const char* name, const char* symbol, const char* unit)
     {
@@ -519,6 +585,15 @@ private:
         fEngine.discard();
         fSetups.reset(new SpectroliteConv::Setups(SpectroliteConv::kHeadBlock, SpectroliteConv::tailBlock(sr)));
         fEngine.configure(fSetups.get(), static_cast<int>(std::ceil(kMaxLength * sr)) + 1);
+        fMaxPre = static_cast<long>(std::ceil(kMaxPreDelay * sr));
+        size_t size = 1;
+        while (size < static_cast<size_t>(fMaxPre) + SpectroliteConv::kHeadBlock + kChunk + 2)
+            size *= 2;
+        for (int ch = 0; ch < 2; ++ch)
+            fRing[ch].assign(size, 0.0f);
+        fRingMask = size - 1;
+        fWrite = 0;
+        fPreFade = std::max(1, static_cast<int>(0.02 * sr));
         buildNow();
     }
 
@@ -534,7 +609,7 @@ private:
     SpectroliteConv::IRSet* build(const spectrolite::Settings& s) const
     {
         const spectrolite::Response r = spectrolite::build(s);
-        const float* hp[2][2] = { { r.h.data(), nullptr }, { nullptr, r.h.data() } };
+        const float* hp[2][2] = { { r.h.data(), nullptr }, { nullptr, (s.pingPong ? r.h2 : r.h).data() } };
         return new SpectroliteConv::IRSet(*fSetups, hp, static_cast<int>(r.h.size()));
     }
 
@@ -576,6 +651,7 @@ private:
         fWet.set(SpectroliteLaw::wetGain(fParams[kParamMix]), n);
         fDry.set(SpectroliteLaw::dryGain(fParams[kParamMix]), n);
         fWidth.set(fParams[kParamWidth] * 0.01f, n);
+        fMono.set(fParams[kParamPingPong] > 0.5f ? 1.0f : 0.0f, n);
         fGain.set(fParams[kParamOutput] == 0.0f ? 1.0f : dbToGain(fParams[kParamOutput]), n);
         fBypass.set(fParams[kParamBypass] > 0.5f ? 1.0f : 0.0f, ramp ? static_cast<int>(0.01 * sr) : 0);
         fLowCut.set(fParams[kParamLowCut], sr, n);
@@ -589,6 +665,12 @@ private:
         fWidth.reset(0.0f);
         fGain.reset(0.0f);
         fBypass.reset(0.0f);
+        fMono.reset(0.0f);
+        for (int ch = 0; ch < 2; ++ch)
+            std::fill(fRing[ch].begin(), fRing[ch].end(), 0.0f);
+        fWrite = 0;
+        fPreCur = fPreNext = preDelayTarget();
+        fPreLeft = 0;
         fLowCut.reset(fParams[kParamLowCut], getSampleRate());
         fHighCut.reset(fParams[kParamHighCut], getSampleRate());
         setTargets(false);
@@ -615,7 +697,12 @@ private:
     std::condition_variable fWake;
     bool fQuit = false;            // under fWakeMutex
 
-    Ramp<float> fWet, fDry, fWidth, fGain, fBypass;
+    Ramp<float> fWet, fDry, fWidth, fGain, fBypass, fMono;
+    std::vector<float> fRing[2];   // the inputs, for the pre-delay and the dry signal
+    size_t fRingMask = 0, fWrite = 0;
+    long fMaxPre = 0;              // samples
+    int fLatency = SpectroliteConv::kHeadBlock;   // samples, reported to the host
+    int fPreCur = 0, fPreNext = 0, fPreLeft = 0, fPreFade = 1;   // pre-delay, crossfade between two taps
     Butterworth fLowCut, fHighCut;
     float fMeterIn = 0.0f, fMeterWet = 0.0f, fMeterOut = 0.0f;
 

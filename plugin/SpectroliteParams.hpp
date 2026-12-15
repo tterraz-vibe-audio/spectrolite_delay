@@ -24,6 +24,9 @@ enum SpectroliteParam {
     kParamGrid,           // steps of the delays with Sync (kGrids)
     kParamTempo,          // tempo with Sync when the host gives none, BPM
     kParamSmooth,         // smoothing of the curves, octaves (standard deviation)
+    kParamPreDelay,       // pre-delay before all the echoes, free, ms
+    kParamPreBeats,       // pre-delay with Sync, beats (rounded to the grid)
+    kParamPingPong,       // 1: echoes alternately left and right (input summed to mono)
     kParamLowCut,         // high-pass on the wet signal, Hz (minimum = off)
     kParamHighCut,        // low-pass on the wet signal, Hz (maximum = off)
     kParamWidth,          // stereo width of the wet signal, %
@@ -49,6 +52,9 @@ static const SpectroliteRange kSpectroliteRanges[kParamCount] = {
     {    0.0f,     6.0f,     3.0f },   // grid: 1/16
     {   40.0f,   240.0f,   120.0f },   // tempo, BPM
     {    0.0f,     1.0f,     0.0f },   // smooth, octaves
+    {    0.0f,  1000.0f,     0.0f },   // pre-delay, ms
+    {    0.0f,     4.0f,     0.0f },   // pre-delay, beats
+    {    0.0f,     1.0f,     0.0f },   // ping-pong
     {   20.0f,  1000.0f,    20.0f },   // low cut, Hz (20 = off)
     { 1000.0f, 20000.0f, 20000.0f },   // high cut, Hz (20000 = off)
     {    0.0f,   200.0f,   100.0f },   // width, %
@@ -74,12 +80,13 @@ static const char* const kGridNames[] = { "off", "1/32", "1/16T", "1/16", "1/8T"
 static const int kGridCount = 7;
 
 static const double kMaxLength = 30.0;   // s, longest response
+static const double kMaxPreDelay = 6.0;  // s: 4 beats at 40 BPM
 
 // Parameters of the response: a change rebuilds it (if the settings change)
 static inline bool isIRParam(const int i)
 {
     return i == kParamRange || i == kParamSync || i == kParamBeats || i == kParamGrid || i == kParamTempo
-        || i == kParamSmooth;
+        || i == kParamSmooth || i == kParamPingPong;
 }
 
 // States saved with the project: the A/B sets (written by the UI, ignored by the DSP) and the curves
@@ -127,7 +134,24 @@ static inline spectrolite::Settings settings(const float* const p, const spectro
     s.smooth = p[kParamSmooth];
     s.maxLength = kMaxLength;
     s.fs = fs;
+    s.pingPong = p[kParamPingPong] > 0.5f;
     return s;
+}
+
+// pre-delay, s: PreDelay ms, or with Sync PreBeats rounded to the grid, at the tempo of the delays
+// (the host's or Tempo); at most kMaxPreDelay
+static inline double preDelay(const float* const p, const double hostBpm)
+{
+    double t = p[kParamPreDelay] * 1e-3;
+    if (p[kParamSync] > 0.5f)
+    {
+        const double grid = kGrids[choice(p[kParamGrid], kGridCount)];
+        double beats = p[kParamPreBeats];
+        if (grid > 0.0)
+            beats = std::round(beats / grid) * grid;
+        t = beats * 60.0 / std::max(1.0, tempo(p, hostBpm));
+    }
+    return std::min(std::max(t, 0.0), kMaxPreDelay);
 }
 
 }   // namespace SpectroliteLaw
@@ -136,7 +160,7 @@ static inline bool operator==(const spectrolite::Settings& a, const spectrolite:
 {
     return a.curves == b.curves && a.rangeMs == b.rangeMs && a.sync == b.sync && a.rangeBeats == b.rangeBeats
         && a.gridBeats == b.gridBeats && a.bpm == b.bpm && a.smooth == b.smooth && a.maxLength == b.maxLength
-        && a.fs == b.fs;
+        && a.fs == b.fs && a.pingPong == b.pingPong && a.lookAhead == b.lookAhead;
 }
 
 // ------------------------------------------------------------------------------------------------

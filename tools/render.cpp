@@ -15,7 +15,11 @@
  *   -l SECONDS    maximum length (default 30)
  *   -m MIX        0 dry .. 1 wet, constant power (default 0.5)
  *   -R RATE       rate of the response with -i (default 48000)
- * Output: 32-bit float WAV, stereo (mono with -i), latency removed.  Prints the time to build the
+ *   -p MS         pre-delay before all the echoes, whole samples (default 0)
+ *   -P            ping-pong: input summed to mono, even echoes left, odd ones right (with -i:
+ *                 a stereo file, the even response left and the odd one right)
+ *   -a MS         look-ahead: the response later by MS (whole samples), the dry sound too (default 0)
+ * Output: 32-bit float WAV, stereo (mono with -i, without -P), latency removed.  Prints the time to build the
  * response, its length (natural and kept), the peak of the output.
  * Input: WAV PCM 16, 24, 32 bits or float 32, 64 bits, one or two channels.
  *
@@ -143,21 +147,23 @@ static bool writeWav(const char* const path, const std::vector<float>& x, const 
 static void usage()
 {
     std::fprintf(stderr, "usage: render [-c CURVES] [-r MS] [-b BPM] [-B BEATS] [-g BEATS] [-s OCT] [-l S]"
-                         " [-m MIX] [-R RATE] (in.wav out.wav | -i out.wav)\n");
+                         " [-m MIX] [-R RATE] [-p MS] [-P] [-a MS] (in.wav out.wav | -i out.wav)\n");
 }
 
 int main(int argc, char** argv)
 {
     Settings s;
-    double mix = 0.5;
+    double mix = 0.5, aheadMs = 0.0, preMs = 0.0;
     bool impulse = false;
     std::vector<const char*> files;
     for (int a = 1; a < argc; ++a)
     {
         const std::string o = argv[a];
-        const bool hasValue = o.size() == 2 && o[0] == '-' && o != "-i" && a + 1 < argc;
+        const bool hasValue = o.size() == 2 && o[0] == '-' && o != "-i" && o != "-P" && a + 1 < argc;
         if (o == "-i")
             impulse = true;
+        else if (o == "-P")
+            s.pingPong = true;
         else if (!hasValue && o[0] == '-')
         {
             usage();
@@ -185,6 +191,8 @@ int main(int argc, char** argv)
             case 'l': s.maxLength = std::atof(v); break;
             case 'm': mix = std::min(1.0, std::max(0.0, std::atof(v))); break;
             case 'R': s.fs = std::atof(v); break;
+            case 'p': preMs = std::max(0.0, std::atof(v)); break;
+            case 'a': aheadMs = std::max(0.0, std::atof(v)); break;
             default: usage(); return 1;
             }
         }
@@ -198,11 +206,23 @@ int main(int argc, char** argv)
     if (!impulse && !readWav(files[0], inL, inR, s.fs))
         return 1;
 
+    const int ahead = static_cast<int>(std::lround(aheadMs * 1e-3 * s.fs));
+    s.lookAhead = ahead / s.fs;
     const auto t0 = std::chrono::steady_clock::now();
     const Response resp = build(s);
     const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("response: built in %.0f ms, natural length %.2f s, kept %.2f s%s\n", dt * 1e3, resp.len.natural,
                 resp.h.size() / s.fs, resp.len.fadeStart >= 0.0 ? " (faded out)" : "");
+    if (impulse && s.pingPong)
+    {
+        std::vector<float> st(2 * resp.h.size());
+        for (size_t i = 0; i < resp.h.size(); ++i)
+        {
+            st[2 * i] = resp.h[i];
+            st[2 * i + 1] = resp.h2[i];
+        }
+        return writeWav(files[0], st, static_cast<unsigned>(s.fs), 2) ? 0 : 1;
+    }
     if (impulse)
         return writeWav(files[0], resp.h, static_cast<unsigned>(s.fs), 1) ? 0 : 1;
 
@@ -211,29 +231,39 @@ int main(int argc, char** argv)
     Engine eng;
     const int n = static_cast<int>(resp.h.size());
     eng.configure(&setups, n);
-    const float* h[2][2] = { { resp.h.data(), nullptr }, { nullptr, resp.h.data() } };
+    const float* h[2][2] = { { resp.h.data(), nullptr }, { nullptr, (s.pingPong ? resp.h2 : resp.h).data() } };
     eng.setNow(new IRSet(setups, h, n));
-    const int lat = eng.latency();
-    const size_t total = inL.size() + n + lat;
+    const int lat = eng.latency() + ahead;   // the dry sound delayed by the look-ahead too
+    const int pre = static_cast<int>(std::lround(preMs * 1e-3 * s.fs));
+    const size_t total = inL.size() + n + lat + pre;
     inL.resize(total, 0.0f);
     inR.resize(total, 0.0f);
+    // input of the convolution: the pre-delay, and with ping-pong the mono sum on both inputs
+    std::vector<float> cL(total, 0.0f), cR(total, 0.0f);
+    for (size_t i = pre; i < total; ++i)
+    {
+        cL[i] = s.pingPong ? 0.5f * (inL[i - pre] + inR[i - pre]) : inL[i - pre];
+        cR[i] = s.pingPong ? cL[i] : inR[i - pre];
+    }
     std::vector<float> wL(total), wR(total), dL(total), dR(total);
     const int block = 512;
     for (size_t at = 0; at < total; at += block)
     {
         const int k = static_cast<int>(std::min<size_t>(block, total - at));
-        const float* in[2] = { inL.data() + at, inR.data() + at };
+        const float* in[2] = { cL.data() + at, cR.data() + at };
         float* wet[2] = { wL.data() + at, wR.data() + at };
         float* dry[2] = { dL.data() + at, dR.data() + at };
         eng.process(in, wet, dry, k);
+        std::memcpy(dL.data() + at, inL.data() + at, sizeof(float) * k);   // the dry sound, not pre-delayed
+        std::memcpy(dR.data() + at, inR.data() + at, sizeof(float) * k);
     }
     const float gd = static_cast<float>(std::cos(0.5 * M_PI * mix)), gw = static_cast<float>(std::sin(0.5 * M_PI * mix));
     std::vector<float> out(2 * (total - lat));
     float peak = 0.0f;
     for (size_t i = 0; i + lat < total; ++i)
     {
-        out[2 * i] = gd * dL[i + lat] + gw * wL[i + lat];
-        out[2 * i + 1] = gd * dR[i + lat] + gw * wR[i + lat];
+        out[2 * i] = gd * dL[i] + gw * wL[i + lat];
+        out[2 * i + 1] = gd * dR[i] + gw * wR[i + lat];
         peak = std::max(peak, std::max(std::fabs(out[2 * i]), std::fabs(out[2 * i + 1])));
     }
     std::printf("output: %.2f s, peak %.1f dBFS\n", (total - lat) / s.fs, 20.0 * std::log10(std::max(peak, 1e-9f)));

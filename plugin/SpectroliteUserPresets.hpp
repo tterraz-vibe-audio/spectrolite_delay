@@ -43,7 +43,8 @@ static const size_t kMaxNameLength = 24;
 // file keys of the preset parameters, by index (symbols of the parameters); the bypass is not
 // saved.  The curves are the key "curves" (DelayCurves::toString).
 static const char* const kUserPresetKeys[kPresetParamCount] = {
-    "range", "sync", "beats", "grid", "tempo", "smooth", "lowcut", "highcut", "width", "mix", "output", nullptr,
+    "range", "sync", "beats", "grid", "tempo", "smooth", "predelay", "prebeats", "pingpong", "lowcut", "highcut",
+    "width", "mix", "output", nullptr,
 };
 static const char kCurvesKey[] = "curves";
 

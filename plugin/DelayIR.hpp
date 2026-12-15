@@ -30,7 +30,9 @@
  *    weight of each echo is min(1, exp(-lambda (t_n - Tf))), continuous in f;
  *    at Nyquist, the real part (a real response);
  * 4. inverse FFT, the first L seconds kept, a fade cos^2 over the last 10 ms.
- * The same response for both channels (L -> L, R -> R).  Never in the audio thread.
+ * The same response for both channels (L -> L, R -> R); with pingPong, two: the even echoes
+ * (0, 2, ...: S summed over n = 0 mod 2) and the odd ones, for the left and right outputs of a
+ * mono input.  Never in the audio thread.
  */
 #ifndef SPECTROLITE_DELAY_IR_HPP_INCLUDED
 #define SPECTROLITE_DELAY_IR_HPP_INCLUDED
@@ -62,6 +64,8 @@ struct Settings {
     double smooth = 0.0;       // octaves (standard deviation)
     double maxLength = 30.0;   // s
     double fs = 48000.0;
+    bool pingPong = false;     // two responses: the even echoes (0, 2, ...) and the odd ones
+    double lookAhead = 0.0;    // s: the whole response later by this (room for what comes before t = 0)
 };
 
 // delay of a curve value y, s
@@ -200,7 +204,8 @@ struct Fft {
 };
 
 struct Response {
-    std::vector<float> h;   // samples
+    std::vector<float> h;   // samples (with pingPong: the even echoes)
+    std::vector<float> h2;  // with pingPong: the odd echoes (same length), otherwise empty
     Length len;
     int fftSize = 0;
 };
@@ -228,18 +233,56 @@ static inline void minimumPhase(Fft& fft, const std::vector<double>& mag)
     fft.forward();    // log of the minimum-phase spectrum
 }
 
+// Sums of the echoes n = p, p + d, p + 2d, ... (d = 1: all, p = 0; d = 2: p = 0 and 1) of
+// weight q^n w_n, q = g e^{-j phi}: w_n = 1, or with a fade from Tf (lambda > 0), w_n = 1 for the
+// echoes before n0 = floor(Tf / tau) and w0 r^(n - n0) from n0 on (r = e^{-lambda tau},
+// w0 = e^{-lambda ((n0 + 1) tau - Tf)}): two geometric series.  S[p] for p < d.
+static inline void echoSums(const std::complex<double> q, const double g, const double phi, const double tau,
+                            const int d, const double Tf, const double lambda, std::complex<double> S[2])
+{
+    const std::complex<double> qd = d == 1 ? q : q * q;
+    const std::complex<double> one = 1.0 / (1.0 - qd);
+    S[0] = one;
+    S[1] = q * one;
+    if (lambda <= 0.0 || tau <= 0.0)
+        return;
+    if (g <= 0.0)   // the only echo, n = 0, at tau
+    {
+        if (Tf < tau)
+            S[0] = std::exp(-lambda * (tau - Tf));
+        return;
+    }
+    const double n0 = std::floor(Tf / tau);
+    const double gn0 = std::pow(g, n0);
+    if (gn0 <= 1e-12)   // the echoes after Tf: below -240 dB
+        return;
+    const double r = std::exp(-lambda * tau), w0 = std::exp(-lambda * ((n0 + 1.0) * tau - Tf));
+    const std::complex<double> qr = q * r;
+    const std::complex<double> tail = w0 / (1.0 - (d == 1 ? qr : qr * qr));
+    for (int p = 0; p < d; ++p)
+    {
+        const double heads = n0 > p ? std::ceil((n0 - p) / d) : 0.0;   // echoes n = p (mod d) before n0
+        const double n1 = p + d * heads;                                // the first one from n0 on
+        // q^(d heads), the phase reduced first (large n)
+        const std::complex<double> qh = (d * heads == n0 ? gn0 : std::pow(g, d * heads))
+                                        * std::polar(1.0, -std::fmod(d * heads * phi, 2.0 * M_PI));
+        const std::complex<double> qp = p == 0 ? std::complex<double>(1.0) : q;   // q^p
+        S[p] = qp * (1.0 - qh) * one + (n1 == n0 ? qp * qh * tail : qp * qh * tail * std::pow(r, n1 - n0));
+    }
+}
+
 static inline Response build(const Settings& s)
 {
     Response r;
     const Profiles p = profiles(s);
     r.len = lengthOf(s, p);
-    const int L = std::max(1, static_cast<int>(std::ceil(r.len.length * s.fs)));
+    const int L = std::max(1, static_cast<int>(std::ceil((r.len.length + s.lookAhead) * s.fs)));
     if (r.len.silent)
     {
         r.h.assign(1, 0.0f);
         return r;
     }
-    const int N = nextPowerOf2((r.len.length + 0.5 * r.len.fade + kGuard) * s.fs);
+    const int N = nextPowerOf2((r.len.length + s.lookAhead + 0.5 * r.len.fade + kGuard) * s.fs);
     r.fftSize = N;
     const int H = N / 2;
     const double df = s.fs / N;
@@ -272,49 +315,53 @@ static inline Response build(const Settings& s)
     const double Tf = r.len.fadeStart;
     const double lambda = cut ? std::log(std::pow(10.0, -kFadeDb / 20.0)) / r.len.fade : 0.0;
     const double twoPi = 2.0 * M_PI;
-    double phi = 0.0;
-    float* const b = fft.buf;
+    const int d = s.pingPong ? 2 : 1;
+    // spectra of the echoes n = parity (mod d): parity 0 into fft.buf, parity 1 kept aside
+    std::vector<float> odd(d == 2 ? N : 0);
+    float* const specs[2] = { fft.buf, odd.data() };
     const float scale = 1.0f / N;
+    double phi = 0.0;
     for (int k = 0; k <= H; ++k)
     {
         if (k > 0)
             phi += twoPi * df * 0.5 * (tau[k - 1] + tau[k]);
         const std::complex<double> e = std::polar(1.0, -std::fmod(phi, twoPi));
-        const std::complex<double> q = g[k] * e;
-        std::complex<double> S = 1.0 / (1.0 - q);
-        if (cut && tau[k] > 0.0 && g[k] > 0.0)
+        std::complex<double> S[2];
+        echoSums(g[k] * e, g[k], phi, tau[k], d, Tf, lambda, S);
+        std::complex<double> base = (flat ? std::complex<double>(a[k]) : A[k]) * e;
+        if (s.lookAhead > 0.0)
+            base *= std::polar(1.0, -std::fmod(twoPi * k * df * s.lookAhead, twoPi));
+        for (int parity = 0; parity < d; ++parity)
         {
-            const double n0 = std::floor(Tf / tau[k]);
-            const double gn = std::pow(g[k], n0);
-            if (gn > 1e-12)
+            const std::complex<double> h = base * S[parity];
+            float* const b = specs[parity];
+            if (k == 0)
+                b[0] = static_cast<float>(h.real()) * scale;
+            else if (k == H)
+                b[1] = static_cast<float>(h.real()) * scale;
+            else
             {
-                const std::complex<double> qn = gn * std::polar(1.0, -std::fmod(n0 * phi, twoPi));
-                const double w0 = std::exp(-lambda * ((n0 + 1.0) * tau[k] - Tf));
-                S = (1.0 - qn) / (1.0 - q) + qn * w0 / (1.0 - q * std::exp(-lambda * tau[k]));
+                b[2 * k] = static_cast<float>(h.real()) * scale;
+                b[2 * k + 1] = static_cast<float>(h.imag()) * scale;
             }
         }
-        else if (cut && tau[k] > 0.0 && Tf < tau[k])   // g = 0: the only echo is after Tf
-            S = std::exp(-lambda * (tau[k] - Tf));
-        const std::complex<double> h = (flat ? std::complex<double>(a[k]) : A[k]) * e * S;
-        if (k == 0)
-            b[0] = static_cast<float>(h.real()) * scale;
-        else if (k == H)
-            b[1] = static_cast<float>(h.real()) * scale;
-        else
-        {
-            b[2 * k] = static_cast<float>(h.real()) * scale;
-            b[2 * k + 1] = static_cast<float>(h.imag()) * scale;
-        }
     }
-    fft.backward();
-
+    // the responses: n samples, a fade at the end
+    std::vector<float>* const outs[2] = { &r.h, &r.h2 };
     const int n = std::min(L, N);
-    r.h.assign(b, b + n);
-    const int f = std::min(n, static_cast<int>(kEndFade * s.fs));
-    for (int i = 0; i < f; ++i)
+    for (int parity = 0; parity < d; ++parity)
     {
-        const double c = std::cos(0.5 * M_PI * (i + 1) / f);
-        r.h[n - f + i] *= static_cast<float>(c * c);
+        if (parity == 1)
+            std::copy(odd.begin(), odd.end(), fft.buf);
+        fft.backward();
+        std::vector<float>& out = *outs[parity];
+        out.assign(fft.buf, fft.buf + n);
+        const int f = std::min(n, static_cast<int>(kEndFade * s.fs));
+        for (int i = 0; i < f; ++i)
+        {
+            const double c = std::cos(0.5 * M_PI * (i + 1) / f);
+            out[n - f + i] *= static_cast<float>(c * c);
+        }
     }
     return r;
 }

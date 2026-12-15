@@ -162,10 +162,11 @@ static const Rect kPlot      = { 84, 112, 676, 300 };   // the curves
 static const Rect kReadout   = { 40, 432, 720, 30 };    // values under the mouse
 static const Rect kSync      = { 806, 121, 56, 22 };
 static const Rect kTimeInfo  = { 960, 206, 210, 64 };   // tempo and delays
+static const Rect kPingPong  = { 1084, 304, 86, 18 };   // in the title of OUTPUT
 static const Rect kMap       = { 150, 494, 700, 222 };  // the echoes
 static const Rect kLengthInfo = { 880, 494, 290, 56 };  // length of the response
 
-enum { kKnobRange = 0, kKnobTempo, kKnobSmooth, kKnobMix, kKnobOutput, kKnobLowCut, kKnobHighCut, kKnobWidth,
+enum { kKnobRange = 0, kKnobTempo, kKnobSmooth, kKnobPre, kKnobMix, kKnobOutput, kKnobLowCut, kKnobHighCut, kKnobWidth,
        kNumKnobs };
 
 // a round knob
@@ -187,6 +188,9 @@ static const KnobDef kKnobs[kNumKnobs] = {
       "Smooths the three curves over the frequency (Gaussian, in octaves): steep edges ring in time "
       "and steep delay curves give chirps; with SYNC, the bands of the GRID are joined by glides. "
       "0: the curves as drawn." },
+    { kParamPreDelay, 840.0f, 230.0f, 18.0f, "PRE-DELAY",
+      "Time before all the echoes: echo n of a frequency comes at the pre-delay + (n + 1) x its delay. "
+      "Free: 0 to 1 s. With SYNC: 0 to 4 beats of the tempo, rounded to the GRID." },
     { kParamMix,     840.0f, 370.0f, 20.0f, "MIX",
       "Dry / delay, equal power (delay sin, dry cos of 90 degrees x mix). At 100 %: the delay only "
       "(for a send, or dispersion)." },
@@ -222,9 +226,9 @@ static const ListDef kLists[kNumLists] = {
 
 static const float kListRowH = 19.0f;
 
-static const Rect kPreset  = { 576, 16, 220, 26 };     // drop-down box; the list opens below it
-static const Rect kAB      = { 804, 17, 50, 24 };      // A | B
-static const Rect kCopy    = { 858, 17, 34, 24 };      // copy the current set to the other
+static const Rect kPreset  = { 556, 16, 220, 26 };     // drop-down box; the list opens below it
+static const Rect kAB      = { 784, 17, 50, 24 };      // A | B
+static const Rect kCopy    = { 838, 17, 34, 24 };      // copy the current set to the other
 static const float kMenuItemH = 22.0f;     // preset list: item
 static const float kMenuHeaderH = 20.0f;   // section title (FACTORY, USER)
 static const float kMenuDividerH = 9.0f;   // line before "Save current settings..."
@@ -237,9 +241,9 @@ struct MenuRow {
     int index;    // factory preset, saved preset (in fUserNames) or section (0 factory, 1 user)
     float y, h;   // y from the top of the list content
 };
-static const Rect kTheme   = { 900, 17, 90, 24 };
-static const Rect kRandom  = { 998, 17, 60, 24 };      // every preset setting drawn at random
-static const Rect kBypass  = { 1066, 14, 114, 30 };
+static const Rect kTheme   = { 880, 17, 120, 24 };   // wide enough for SCHILLER
+static const Rect kRandom  = { 1008, 17, 60, 24 };      // every preset setting drawn at random
+static const Rect kBypass  = { 1076, 14, 104, 30 };
 
 // meters: three horizontal bars in the bottom panel, under the length of the response
 static const float kMeterX = 930.0f, kMeterW = 190.0f, kMeterH = 9.0f;
@@ -248,7 +252,7 @@ static const float kMeterY[3] = { 600.0f, 618.0f, 636.0f };   // IN, DELAY, OUT
 // hover zones with a tooltip (knobs are handled separately)
 enum {
     kZoneCurveSel = 0, kZonePlot, kZoneReadout, kZoneSync, kZoneTimeInfo, kZoneMap, kZoneLengthInfo, kZonePreset,
-    kZoneBypass, kZoneTheme, kZoneAB, kZoneCopy, kZoneIn, kZoneWet, kZoneOut, kZoneRandom, kNumZones
+    kZoneBypass, kZoneTheme, kZoneAB, kZoneCopy, kZoneIn, kZoneWet, kZoneOut, kZoneRandom, kZonePingPong, kNumZones
 };
 
 struct Zone {
@@ -275,7 +279,8 @@ static const Zone kZones[kNumZones] = {
     { kMap, "ECHOES",
       "Each echo against time (left to right) and frequency (bottom to top, 20 Hz to 20 kHz): the "
       "first at the delay of its frequency, the next ones at twice, three times..., coloured by "
-      "level down to -48 dB. A steep delay curve gives sloping lines: chirps." },
+      "level down to -48 dB, after the PRE-DELAY. A steep delay curve gives sloping lines: chirps. "
+      "With PING-PONG, every other echo is on the right." },
     { kLengthInfo, "RESPONSE",
       "The delay is played as one impulse response computed from the curves, up to 30 s: echoes "
       "longer than that fade out over its last seconds. Latency 256 samples, reported to the host." },
@@ -300,6 +305,9 @@ static const Zone kZones[kNumZones] = {
     { kRandom, "RANDOM",
       "Draws the three curves and every setting at random (Bypass, Tempo and Output kept). To come "
       "back, copy to the other set (A>B) first." },
+    { kPingPong, "PING-PONG",
+      "The input summed to mono; the echoes alternately left and right: the first on the left, the "
+      "second on the right, and so on. Off: left to left, right to right." },
 };
 
 static const int kHoverZoneBase = 100;
@@ -459,7 +467,7 @@ protected:
         {
             if (ev.button == kMouseButtonLeft && fDrag >= 0)
             {
-                editParameter(kKnobs[fDrag].param, false);
+                editParameter(knobParam(fDrag), false);
                 fDrag = -1;
                 repaint();
                 return true;
@@ -513,7 +521,7 @@ protected:
             if (k < 0)
                 return false;
             fEdit = k;
-            formatNumber(kKnobs[k].param, fEditText, sizeof(fEditText));
+            formatNumber(knobParam(k), fEditText, sizeof(fEditText));
             fEditFresh = true;
             repaint();
             return true;
@@ -535,11 +543,12 @@ protected:
             return true;
         }
         if (kSync.contains(x, y)) { toggle(kParamSync); return true; }
+        if (kPingPong.contains(x, y)) { toggle(kParamPingPong); return true; }
 
         if (k < 0)
             return false;
 
-        const int p = kKnobs[k].param;
+        const int p = knobParam(k);
         const bool doubleClick = k == fLastClickTarget && ev.time - fLastClickTime < 350;
         fLastClickTarget = k;
         fLastClickTime = ev.time;
@@ -594,7 +603,7 @@ protected:
 
         if (fDrag >= 0)
         {
-            const int p = kKnobs[fDrag].param;
+            const int p = knobParam(fDrag);
             const float pixels = (ev.mod & kModifierShift) ? 900.0f : 220.0f;
             const float norm = toNorm(p, fValues[p]) + (fLastY - y) / pixels;
             fLastY = y;
@@ -676,7 +685,7 @@ protected:
         const int k = knobAt(x, y);
         if (k < 0)
             return false;
-        const int p = kKnobs[k].param;
+        const int p = knobParam(k);
         const float step = (ev.mod & kModifierShift) ? 0.005f : 0.025f;
         setOnce(p, fromNorm(p, toNorm(p, fValues[p]) + d * step));
         return true;
@@ -778,7 +787,13 @@ private:
 
     static bool logarithmic(const int p) { return p == kParamRange || p == kParamLowCut || p == kParamHighCut; }
 
-    static bool whole(const int p) { return p == kParamSync || p == kParamBeats || p == kParamGrid; }
+    static bool whole(const int p) { return p == kParamSync || p == kParamBeats || p == kParamGrid || p == kParamPingPong; }
+
+    // the parameter of a knob: PRE-DELAY is in ms, or in beats with SYNC
+    int knobParam(const int k) const
+    {
+        return k == kKnobPre && sync() ? static_cast<int>(kParamPreBeats) : kKnobs[k].param;
+    }
 
     // knob position: range and filters logarithmic, the others linear
     static float toNorm(const int p, const float v)
@@ -1256,7 +1271,7 @@ private:
             const float v = std::strtof(fEditText, &end);
             if (end != fEditText && std::isfinite(v))
             {
-                const int p = kKnobs[fEdit].param;
+                const int p = knobParam(fEdit);
                 setOnce(p, whole(p) ? std::round(clampValue(p, v)) : clampValue(p, v));
             }
         }
@@ -1347,6 +1362,33 @@ private:
             break;
         case kParamGrid:   std::snprintf(buf, size, "%s", kGridNames[SpectroliteLaw::choice(v, kGridCount)]); break;
         case kParamTempo:  std::snprintf(buf, size, "%.1f BPM", v); break;
+        case kParamPreDelay:
+            if (v <= 0.0f)
+                std::snprintf(buf, size, "off");
+            else
+                secondsText(v * 1e-3, buf, size);
+            break;
+        case kParamPreBeats:
+        {
+            const double grid = kGrids[SpectroliteLaw::choice(fValues[kParamGrid], kGridCount)];
+            const double b = grid > 0.0 ? std::round(v / grid) * grid : v;
+            if (b <= 0.0)
+            {
+                std::snprintf(buf, size, "off");
+                break;
+            }
+            char beats[24];
+            beatsText(b, beats, sizeof(beats));
+            if (detail)
+            {
+                char t[24];
+                secondsText(b * 60.0 / std::max(1.0f, fValues[kParamTempoUsed]), t, sizeof(t));
+                std::snprintf(buf, size, "%s beat%s = %s", beats, b > 1.0 ? "s" : "", t);
+            }
+            else
+                std::snprintf(buf, size, "%s beat%s", beats, b > 1.0 ? "s" : "");
+            break;
+        }
         case kParamSmooth:
             if (v <= 0.0f)
                 std::snprintf(buf, size, "off");
@@ -1593,6 +1635,12 @@ private:
     void updateSettings()
     {
         const spectrolite::Settings s = SpectroliteLaw::settings(fValues, fCurves, fValues[kParamTempoUsed], sampleRate());
+        const double pre = SpectroliteLaw::preDelay(fValues, fValues[kParamTempoUsed]);
+        if (pre != fPre)
+        {
+            fPre = pre;
+            fMapTheme = -1;   // the map is made again
+        }
         if (fHaveSettings && ::operator==(s, fSettings))
             return;
         fSettings = s;
@@ -2053,6 +2101,7 @@ private:
         drawListBox(kListGrid);
         drawKnob(kKnobTempo);
         divider(r.x + 12, r.x + r.w - 12, 196);
+        drawKnob(kKnobPre);
         drawKnob(kKnobSmooth);
 
         const float x = kTimeInfo.x;
@@ -2081,7 +2130,10 @@ private:
 
     void drawOutputSection()
     {
-        sectionTitle(kSecOut, "3", "OUTPUT", "on the delay, then the mix");
+        sectionTitle(kSecOut, "3", "OUTPUT", "");
+        label(kPingPong.x - 10, kPingPong.y + kPingPong.h * 0.5f, 9, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE,
+              "on the delay, then the mix", 0.5f);
+        button(kPingPong, fValues[kParamPingPong] > 0.5f, "PING-PONG", 9);
         for (int k = kKnobMix; k <= kKnobWidth; ++k)
             drawKnob(k);
     }
@@ -2168,7 +2220,7 @@ private:
     void drawKnobBody(const int i)
     {
         const KnobDef& k = kKnobs[i];
-        const int p = k.param;
+        const int p = knobParam(i);
         const bool active = i == fHover || i == fDrag || i == fEdit;
         const float n = toNorm(p, fValues[p]);
         const float a = kArcStart + n * kArcSweep;
@@ -2339,7 +2391,7 @@ private:
     // ------------------------------------------------------------------ the echoes
 
     // length shown on the map: the response kept
-    double mapLength() const { return std::fmax(fLength.length, 0.05); }
+    double mapLength() const { return std::fmax(fPre + fLength.length, 0.05); }
 
     // the image of the map: each echo at (n + 1) tau(f), level a g^n (dB, down to -48), one row per
     // frequency; made again when the settings or the theme change
@@ -2361,8 +2413,8 @@ private:
             double lv = a;
             for (int n = 0; n < 4000; ++n)
             {
-                const double t = (n + 1) * tau;
-                const int x = static_cast<int>(t / L * kMapW);
+                const double t = (n + 1) * tau;   // after the pre-delay
+                const int x = static_cast<int>((fPre + t) / L * kMapW);
                 if (x >= kMapW)
                     break;
                 double db = 20.0 * std::log10(lv);
@@ -2460,7 +2512,7 @@ private:
         // where a response cut short fades out
         if (fLength.fadeStart >= 0.0)
         {
-            const float x = r.x + r.w * static_cast<float>(fLength.fadeStart / L);
+            const float x = r.x + r.w * static_cast<float>((fPre + fLength.fadeStart) / L);
             beginPath();
             for (float yy = r.y; yy < r.y + r.h; yy += 6.0f)
             {
@@ -2672,7 +2724,7 @@ private:
         {
             const KnobDef& d = kKnobs[hover];
             char v[80];
-            valueText(d.param, v, sizeof(v), true);
+            valueText(knobParam(hover), v, sizeof(v), true);
             std::snprintf(title, sizeof(title), "%s  %s", d.label, v);
             help = d.help;
             const float r = d.r + 10;
@@ -2732,6 +2784,7 @@ private:
     static const int kMapW = 350, kMapH = 111;   // half the size drawn
     NanoImage fMap;
     int fMapTheme = -1;
+    double fPre = 0.0;            // pre-delay heard, s (the map starts the echoes after it)
     // curve editor: handle dragged or under the mouse, last click (double-click), frequency under the mouse
     int fCurveDrag = kHitNone, fCurveDragIndex = -1;
     int fCurveHoverKind = kHitNone, fCurveHoverIndex = -1;
