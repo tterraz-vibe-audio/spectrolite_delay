@@ -36,7 +36,12 @@ LV2 Linux, GPL 3. Étude et décisions : `../ETUDE_DELAY_SPECTRAL.md` (S-D1 à S
   Pas de topics ni de ligne sur la page de l'organisation tant qu'il est privé.
 - **Logo** (2026-12-16) : `doc/logo/` (SVG, PNG 512, 256, 64), fait par `../logos/faire_logos.py` (carte des échos
   de Rain down, liseré irisé) ; en tête du `README.md`.
-- Reste : écoute et essai dans un hôte, préréglages à l'oreille, installateur, numéro 1.0.0, release
+- **Installateur Windows** (2026-12-16) : `installer/spectrolite.nsi` (NSIS, d'après Noise Padifier : VST3 obligatoire,
+  CLAP et manuels FR/EN au choix, raccourcis du menu Démarrer, désinstalleur, clé `SpectroliteDelay`), fait par
+  `build.sh` en dernier : `bin/Spectrolite-Delay-0.1.0-setup.exe` (**compiler les manuels avant**). Essayé sous Wine
+  (préfixe neuf `build/wine_inst010`) : `/S` installe VST3, CLAP, manuels identiques à `bin/` et `doc/`, 2 raccourcis,
+  `DisplayVersion` 0.1.0 dans `system.reg` ; `uninstall.exe /S` retire tout. Logo non employé (comme les autres).
+- Reste : écoute et essai dans un hôte, préréglages à l'oreille, installateur sur un vrai Windows, numéro 1.0.0, release
   (dépôt public : accord).
 
 ## Fichiers
@@ -58,7 +63,8 @@ LV2 Linux, GPL 3. Étude et décisions : `../ETUDE_DELAY_SPECTRAL.md` (S-D1 à S
 | `tests/test_prefs.cpp`, `tests/test_user_presets.cpp` | 7 + 22 contrôles (courbes à 32 points relues exactement, locale à virgule) |
 | `tools/capture_ui.sh` | capture de la version autonome sous Wine (drapeaux `SPECTROLITE_UI_DEMO*`, ci-dessous) |
 | `tools/validate_vst3.sh` | validateur VST3 (SDK et validateurs déjà construits dans `../noise_padifier_vst3/build/vst3val`) |
-| `build.sh` | tests (options strictes puis celles de DPF), outil ; `BENCH=1`, `CPUS=0` (taskset) |
+| `build.sh` | tests (options strictes puis celles de DPF), outil, greffons, contrôle CLAP, installateur ; `BENCH=1`, `CPUS=0` (taskset) |
+| `installer/spectrolite.nsi` | installateur Windows (NSIS) |
 
 ## Choix faits à l'implémentation (validés par l'utilisateur le 2026-12-15)
 
@@ -100,7 +106,8 @@ tempo (crans de 1/16), Long highs, Laser ; `pluck/` : les mêmes sur la phrase d
   réponse pendant qu'on glisse un point (jusqu'à 0,2 s à 30 s : à juger à l'oreille, sinon construction
   en plusieurs fils).
 - Vrai hôte aussi : faders (glisser, lien, automation de `mix` liée), vu-mètres.
-- Préréglages à l'oreille ; installateur, version 1.0.0, dépôt public et release (accord) ; aperçu social et ligne
+- Préréglages à l'oreille ; installateur sur un vrai Windows, version 1.0.0 (`getVersion`, `VERSION` de
+  l'installateur, `\author` des manuels, PDF recompilés avant `makensis`), dépôt public et release (accord) ; aperçu social et ligne
   de la page de l'organisation au passage en public.
 - Captures : version autonome Windows `make -j1 -C plugin jack BUILD_DIR_SUFFIX=-demo
   DPF_TARGET_DIR=../build-demo/bin` + variables MinGW de `build.sh` +

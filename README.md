@@ -39,15 +39,17 @@ the lows can repeat, or only the highs last. With short times the delay no longe
 
 | Platform | Formats |
 |---|---|
-| Windows 64-bit | VST3, CLAP |
+| Windows 64-bit | VST3, CLAP (installer included) |
 | Linux x86-64 | VST3, CLAP, LV2 |
 
 Latency: 256 samples + 5 ms, reported to the host.
 
 ## Installation
 
-**Windows**: copy the `spectrolite_delay.vst3` folder to `C:\Program Files\Common Files\VST3\` and
-`spectrolite_delay.clap` to `C:\Program Files\Common Files\CLAP\`.
+**Windows**: run `Spectrolite-Delay-<version>-setup.exe` (VST3, optional CLAP and user manuals;
+uninstaller in Windows settings). Manually: copy the `spectrolite_delay.vst3` folder to
+`C:\Program Files\Common Files\VST3\` and `spectrolite_delay.clap` to
+`C:\Program Files\Common Files\CLAP\`.
 
 **Linux**: copy `spectrolite_delay.vst3` to `~/.vst3/`, `spectrolite_delay.clap` to `~/.clap/` or
 `spectrolite_delay.lv2` to `~/.lv2/`.
@@ -61,8 +63,9 @@ Latency: 256 samples + 5 ms, reported to the host.
 
 ## Building
 
-From Linux with MinGW-w64 (`-posix`) and git: `./build.sh` clones DPF at the tested commit, applies
-`patches/`, runs the tests, and builds the Windows and Linux binaries into `bin/`
+From Linux with MinGW-w64 (`-posix`), git, and optionally NSIS: `./build.sh` clones DPF at the tested
+commit, applies `patches/`, runs the tests, and builds the Windows and Linux binaries and the installer
+into `bin/` (the installer takes the compiled manuals: compile them first)
 (`BENCH=1 ./build.sh` also prints the time to build a few responses). `build/render` plays a WAV
 file through the delay, or writes the response alone (options at the top of `tools/render.cpp`).
 The manuals need `python3-numpy`, `python3-matplotlib` and `pdflatex`:

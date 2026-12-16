@@ -2,7 +2,8 @@
 # Spectrolite Delay - build everything from Linux.
 #   ./build.sh            tests of the response and of the convolution (strict options, then those
 #                         of DPF), tools (build/render), plugin for Windows (VST3, CLAP) and Linux
-#                         (VST3, CLAP, LV2), end-to-end check of the CLAP plugin (build/clap_check)
+#                         (VST3, CLAP, LV2), end-to-end check of the CLAP plugin (build/clap_check),
+#                         Windows installer (installer/spectrolite.nsi, if makensis is there)
 #   ./build.sh tests      tests and tools only
 #   ./build.sh windows    tests, tools, Windows only
 #   BENCH=1 ./build.sh    also the time to build a few responses
@@ -59,5 +60,11 @@ if [ "$1" != windows ]; then
     echo "== End-to-end check (CLAP plugin in a minimal host)"
     $RUN g++ -O2 -std=gnu++17 $WARN -Iplugin tools/clap_check.cpp build/pffft.o -o build/clap_check -ldl -lpthread
     $RUN ./build/clap_check bin/linux/spectrolite_delay.clap
+fi
+if command -v makensis >/dev/null 2>&1; then
+    echo "== Windows installer (with doc/manual.pdf and doc/manuel.pdf: compile the manuals first)"
+    makensis -V2 installer/spectrolite.nsi
+else
+    echo "== Windows installer skipped (makensis not found: apt install nsis)"
 fi
 ls bin/*
