@@ -44,7 +44,7 @@ static const size_t kMaxNameLength = 24;
 // saved.  The curves are the key "curves" (DelayCurves::toString).
 static const char* const kUserPresetKeys[kPresetParamCount] = {
     "range", "sync", "beats", "grid", "tempo", "smooth", "predelay", "prebeats", "pingpong", "lowcut", "highcut",
-    "width", "mix", "output", nullptr,
+    "width", "dry", "wet", "link", "mix", "output", nullptr,
 };
 static const char kCurvesKey[] = "curves";
 

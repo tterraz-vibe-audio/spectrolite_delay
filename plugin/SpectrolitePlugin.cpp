@@ -17,13 +17,14 @@
  *   odd ones right (Convolver.hpp: blocks of 256 samples; the response starts kLookAhead late,
  *   latency 256 samples + kLookAhead, reported to the host) -> low cut ->
  *   high cut -> width -> wet;
- *   out = wet x sin(pi/2 mix) + dry x cos(pi/2 mix) (dry: the ring buffer read the latency back)
+ *   out = wet x gw + dry x gd (dry: the ring buffer read the latency back); gw, gd: the Dry and
+ *   Delay levels, or linked the Mix, equal power: gw = sin(pi/2 mix), gd = cos(pi/2 mix)
  *   -> output gain -> bypass crossfade (to the delayed dry signal: same latency).
  *
  * A change of the curves, of a parameter of the response (isIRParam) or, with Sync, of the
  * tempo of the host rebuilds the response in a thread of the plugin (never in the audio thread);
  * the new response is crossfaded in by the convolver.  activate() builds it at once: rendering
- * starts with the right response.  Mix, width, filters and output go to their new values in
+ * starts with the right response.  Levels, mix, width, filters and output go to their new values in
  * 20 ms.
  */
 
@@ -272,7 +273,13 @@ protected:
             p.hints |= kParameterIsLogarithmic;
             break;
         case kParamWidth:  set(p, "Width", "width", "%"); break;
-        case kParamMix:    set(p, "Mix", "mix", "%"); break;
+        case kParamDry:    set(p, "Dry level", "dry", "dB"); break;
+        case kParamWet:    set(p, "Delay level", "wet", "dB"); break;
+        case kParamLink:
+            set(p, "Dry / delay link", "link", "");
+            p.hints |= kParameterIsBoolean | kParameterIsInteger;
+            break;
+        case kParamMix:    set(p, "Mix (linked)", "mix", "%"); break;
         case kParamOutput: set(p, "Output", "output", "dB"); break;
         case kParamMeterIn:  output(p, "Input level", "meter_in", "dB"); break;
         case kParamMeterWet: output(p, "Delay level", "meter_wet", "dB"); break;
@@ -651,8 +658,10 @@ private:
     {
         const double sr = getSampleRate();
         const int n = ramp ? static_cast<int>(0.02 * sr) : 0;
-        fWet.set(SpectroliteLaw::wetGain(fParams[kParamMix]), n);
-        fDry.set(SpectroliteLaw::dryGain(fParams[kParamMix]), n);
+        float dry, wet;
+        SpectroliteLaw::mixGains(fParams, dry, wet);
+        fWet.set(wet, n);
+        fDry.set(dry, n);
         fWidth.set(fParams[kParamWidth] * 0.01f, n);
         fMono.set(fParams[kParamPingPong] > 0.5f ? 1.0f : 0.0f, n);
         fGain.set(fParams[kParamOutput] == 0.0f ? 1.0f : dbToGain(fParams[kParamOutput]), n);

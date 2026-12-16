@@ -30,7 +30,10 @@ enum SpectroliteParam {
     kParamLowCut,         // high-pass on the wet signal, Hz (minimum = off)
     kParamHighCut,        // low-pass on the wet signal, Hz (maximum = off)
     kParamWidth,          // stereo width of the wet signal, %
-    kParamMix,            // dry / wet, % (equal power)
+    kParamDry,            // level of the dry signal, dB (-60 = off)
+    kParamWet,            // level of the delay, dB (-60 = off)
+    kParamLink,           // dry and wet linked: Mix below sets both (0/1)
+    kParamMix,            // linked mix, % (equal power: wet sin, dry cos of 90 degrees x mix)
     kParamOutput,         // output gain, dB
     kParamBypass,         // host bypass
     // outputs
@@ -58,6 +61,9 @@ static const SpectroliteRange kSpectroliteRanges[kParamCount] = {
     {   20.0f,  1000.0f,    20.0f },   // low cut, Hz (20 = off)
     { 1000.0f, 20000.0f, 20000.0f },   // high cut, Hz (20000 = off)
     {    0.0f,   200.0f,   100.0f },   // width, %
+    {  -60.0f,     6.0f,     0.0f },   // dry, dB (-60 = off)
+    {  -60.0f,     6.0f,    -6.0f },   // wet, dB (-60 = off)
+    {    0.0f,     1.0f,     1.0f },   // link: on, the mix below
     {    0.0f,   100.0f,    40.0f },   // mix, %
     {  -24.0f,    12.0f,     0.0f },   // output, dB
     {    0.0f,     1.0f,     0.0f },   // bypass
@@ -69,6 +75,7 @@ static const SpectroliteRange kSpectroliteRanges[kParamCount] = {
 
 static const float kLowCutOff = 20.0f;       // low cut at its minimum: no filter
 static const float kHighCutOff = 20000.0f;   // high cut at its maximum: no filter
+static const float kLevelOff = -60.0f;       // dry and wet faders at their minimum: gain 0
 
 // delay at the top of the curve with Sync, beats (quarter notes)
 static const double kBeatRanges[] = { 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0 };
@@ -112,6 +119,49 @@ static inline float dryGain(const float percent)
 {
     const float m = std::fmin(std::fmax(percent * 0.01f, 0.0f), 1.0f);
     return m >= 1.0f ? 0.0f : m <= 0.0f ? 1.0f : static_cast<float>(std::cos(0.5 * M_PI * m));
+}
+
+// level of a fader, dB -> gain (kLevelOff: 0)
+static inline float levelGain(const float db)
+{
+    if (db <= kLevelOff)
+        return 0.0f;
+    return db == 0.0f ? 1.0f : std::pow(10.0f, db * 0.05f);
+}
+
+// gain -> level of a fader, dB (kLevelOff for 0)
+static inline float levelDb(const float g)
+{
+    if (g <= 0.0f)
+        return kLevelOff;
+    return std::fmax(20.0f * std::log10(g), kLevelOff);
+}
+
+// linked: the levels of the faders for a mix, and the mix for a wet or a dry gain (at most 1)
+static inline float mixWetDb(const float percent) { return levelDb(wetGain(percent)); }
+static inline float mixDryDb(const float percent) { return levelDb(dryGain(percent)); }
+static inline float mixOfWetGain(const float g)
+{
+    return static_cast<float>(200.0 / M_PI * std::asin(std::fmin(std::fmax(g, 0.0f), 1.0f)));
+}
+static inline float mixOfDryGain(const float g)
+{
+    return static_cast<float>(200.0 / M_PI * std::acos(std::fmin(std::fmax(g, 0.0f), 1.0f)));
+}
+
+// gains of the dry signal and of the delay: Mix when linked, the faders otherwise
+static inline void mixGains(const float* const p, float& dry, float& wet)
+{
+    if (p[kParamLink] > 0.5f)
+    {
+        dry = dryGain(p[kParamMix]);
+        wet = wetGain(p[kParamMix]);
+    }
+    else
+    {
+        dry = levelGain(p[kParamDry]);
+        wet = levelGain(p[kParamWet]);
+    }
 }
 
 static inline int choice(const float v, const int count)

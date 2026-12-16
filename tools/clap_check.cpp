@@ -167,7 +167,8 @@ public:
         curves.fromString(!c.runningCurves.empty() ? c.runningCurves.c_str()
                           : !c.projectCurves.empty() ? c.projectCurves.c_str() : nullptr);
         const spectrolite::Response resp = spectrolite::build(SpectroliteLaw::settings(pv, curves, c.hostBpm, kRate));
-        const float wg = SpectroliteLaw::wetGain(pv[kParamMix]), dg = SpectroliteLaw::dryGain(pv[kParamMix]);
+        float dg, wg;
+        SpectroliteLaw::mixGains(pv, dg, wg);   // linked: Mix; unlinked: the Dry and Delay levels
         const bool pingPong = pv[kParamPingPong] > 0.5f;
         const long pre = std::lround(SpectroliteLaw::preDelay(pv, c.hostBpm) * kRate);
         const long kept = static_cast<long>(std::min<size_t>(resp.h.size(), static_cast<size_t>(3.0 * kRate)));
@@ -283,6 +284,11 @@ int main(int argc, char** argv)
     cases.push_back({ "pre-delay 0.8 beat: 3/4 (grid 1/16), host 140",
                       { { kParamMix, 100.0f }, { kParamSync, 1.0f }, { kParamPreBeats, 0.8f }, { kParamGrid, 3.0f } },
                       bands, "", 140.0 });
+    cases.push_back({ "unlinked: dry -6 dB, delay +3 dB",
+                      { { kParamLink, 0.0f }, { kParamDry, -6.0f }, { kParamWet, 3.0f } }, rain, "", 0.0 });
+    cases.push_back({ "unlinked: dry off, delay 0 dB (Mix ignored)",
+                      { { kParamLink, 0.0f }, { kParamDry, -60.0f }, { kParamWet, 0.0f }, { kParamMix, 20.0f } },
+                      rain, "", 0.0 });
     cases.push_back({ "ping-pong", { { kParamMix, 100.0f }, { kParamPingPong, 1.0f } }, rain, "", 0.0 });
     cases.push_back({ "ping-pong, pre-delay, changed while running",
                       { { kParamMix, 50.0f }, { kParamPingPong, 1.0f }, { kParamPreDelay, 40.0f } }, "", rain, 0.0 });

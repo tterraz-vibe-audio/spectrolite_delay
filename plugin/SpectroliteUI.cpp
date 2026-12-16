@@ -15,11 +15,13 @@
  *     at the frequency under the mouse.  The curves are the state "curves" (Curve.hpp), part of
  *     the presets and of the A / B sets.
  *   2 TIME: SYNC, RANGE (ms) or BEATS, GRID, TEMPO (Sync without host tempo), SMOOTH.
- *   3 OUTPUT: mix, output, low cut, high cut, width.
- *   below: the echoes (time against frequency: each echo n at (n + 1) tau(f), level a g^n, down
- *   to -48 dB; an image made again only when the settings or the theme change), the length of the
- *   response, the meters.
- * Knobs: drag vertically (Shift = fine), mouse wheel, double-click or Ctrl+click = default,
+ *   3 TONE & WIDTH: low cut, high cut, width of the delay, PING-PONG.
+ *   below, ECHOES: the echoes (time against frequency: each echo n at (n + 1) tau(f), level
+ *   a g^n, down to -48 dB; an image made again only when the settings or the theme change), the
+ *   length of the response over it.
+ *   4 MIX (as in Tinplate): faders DRY, DELAY, OUTPUT, the link between DRY and DELAY (linked:
+ *   both views of the parameter Mix, equal power), meters IN, DELAY, OUT.
+ * Knobs and faders: drag vertically (Shift = fine), mouse wheel, double-click or Ctrl+click = default,
  * right-click = type a value (Enter / Escape).  Lists: click, wheel.  Every control has a tooltip.
  * A / B: two sets of settings to compare, curves included (header: A | B, copy to the other); the
  * inactive one is saved with the project (DPF state "ab").
@@ -27,7 +29,7 @@
  * (SpectroliteUserPresets.hpp, curves included).
  * Two themes, Schiller (dark: the play of colours of labradorite) and Frost (light), switched in
  * the header; a preference of the user (SpectrolitePrefs.hpp), not saved with the project.
- * RANDOM: every setting but Bypass, Tempo and Output, and the three curves, drawn at random.
+ * RANDOM: every setting but Bypass, Tempo, Output and Link, and the three curves, drawn at random.
  */
 
 #include "DistrhoUI.hpp"
@@ -156,21 +158,23 @@ struct Rect {
 // sections
 static const Rect kSecCurves = { 20, 70, 760, 400 };    // 1 CURVES
 static const Rect kSecTime   = { 790, 70, 390, 216 };   // 2 TIME
-static const Rect kSecOut    = { 790, 296, 390, 174 };  // 3 OUTPUT
-static const Rect kBottom    = { 20, 480, 1160, 268 };
+static const Rect kSecOut    = { 790, 296, 390, 174 };  // 3 TONE & WIDTH
+static const Rect kBottom    = { 20, 480, 900, 268 };   // ECHOES
+static const Rect kSecMix    = { 930, 480, 250, 268 };  // 4 MIX
 static const Rect kCurveSel  = { 330, 76, 300, 22 };    // DELAY | FEEDBACK | LEVEL
 static const Rect kPlot      = { 84, 112, 676, 300 };   // the curves
 static const Rect kReadout   = { 40, 432, 720, 30 };    // values under the mouse
 static const Rect kSync      = { 806, 121, 56, 22 };
 static const Rect kTimeInfo  = { 960, 206, 210, 64 };   // tempo and delays
-static const Rect kPingPong  = { 1084, 304, 86, 18 };   // in the title of OUTPUT
-static const Rect kMap       = { 150, 494, 700, 222 };  // the echoes
-static const Rect kLengthInfo = { 880, 494, 290, 56 };  // length of the response
+static const Rect kPingPong  = { 1082, 359, 86, 22 };
+static const Rect kMap       = { 150, 510, 750, 206 };  // the echoes
+static const Rect kLengthInfo = { 150, 488, 750, 18 };  // length of the response, over the echoes
+static const Rect kLink      = { 990, 496, 22, 18 };    // chain between the DRY and DELAY faders
 
-enum { kKnobRange = 0, kKnobTempo, kKnobSmooth, kKnobPre, kKnobMix, kKnobOutput, kKnobLowCut, kKnobHighCut, kKnobWidth,
-       kNumKnobs };
+enum { kKnobRange = 0, kKnobTempo, kKnobSmooth, kKnobPre, kKnobDry, kKnobWet, kKnobOutput, kKnobLowCut, kKnobHighCut,
+       kKnobWidth, kNumKnobs };
 
-// a round knob
+// a round knob, or a fader (DRY, DELAY, OUTPUT: cx, cy = centre of its track, r = half its length)
 struct KnobDef {
     int param;
     float cx, cy, r;
@@ -192,17 +196,19 @@ static const KnobDef kKnobs[kNumKnobs] = {
     { kParamPreDelay, 840.0f, 230.0f, 18.0f, "PRE-DELAY",
       "Time before all the echoes: echo n of a frequency comes at the pre-delay + (n + 1) x its delay. "
       "Free: 0 to 1 s. With SYNC: 0 to 4 beats of the tempo, rounded to the GRID." },
-    { kParamMix,     840.0f, 370.0f, 20.0f, "MIX",
-      "Dry / delay, equal power (delay sin, dry cos of 90 degrees x mix). At 100 %: the delay only "
+    { kParamDry,     978.0f, 610.0f, 70.0f, "DRY",
+      "Level of the dry signal, dB (at the bottom: off), delayed by the latency like the delay. "
+      "Linked to DELAY (the chain above): the mix, equal power." },
+    { kParamWet,    1025.0f, 610.0f, 70.0f, "DELAY",
+      "Level of the delay alone, dB (at the bottom: off). DELAY at 0 dB and DRY off: the delay only "
       "(for a send, or dispersion)." },
-    { kParamOutput,  910.0f, 370.0f, 20.0f, "OUTPUT",
-      "Gain of the whole output. Dispersion realigns the phases of a kick and can raise its peak "
-      "(+5 dB on the Dispersion zap preset)." },
-    { kParamLowCut,  980.0f, 370.0f, 20.0f, "LOW CUT",
+    { kParamOutput, 1072.0f, 610.0f, 70.0f, "OUTPUT",
+      "Gain of the whole output, dry and delay." },
+    { kParamLowCut,  850.0f, 370.0f, 20.0f, "LOW CUT",
       "High-pass on the delay only (12 dB / octave). At the minimum: off." },
-    { kParamHighCut, 1050.0f, 370.0f, 20.0f, "HIGH CUT",
+    { kParamHighCut, 925.0f, 370.0f, 20.0f, "HIGH CUT",
       "Low-pass on the delay only (12 dB / octave). At the maximum: off." },
-    { kParamWidth,  1120.0f, 370.0f, 20.0f, "WIDTH",
+    { kParamWidth,  1000.0f, 370.0f, 20.0f, "WIDTH",
       "Stereo width of the delay: 0 % mono, 100 % as it comes, 200 % side doubled." },
 };
 
@@ -246,14 +252,20 @@ static const Rect kTheme   = { 880, 17, 120, 24 };   // wide enough for SCHILLER
 static const Rect kRandom  = { 1008, 17, 60, 24 };      // every preset setting drawn at random
 static const Rect kBypass  = { 1076, 14, 104, 30 };
 
-// meters: three horizontal bars in the bottom panel, under the length of the response
-static const float kMeterX = 930.0f, kMeterW = 190.0f, kMeterH = 9.0f;
-static const float kMeterY[3] = { 600.0f, 618.0f, 636.0f };   // IN, DELAY, OUT
+// meters: three vertical bars in MIX, right of the faders, as tall as them; dBFS scale on their left
+static const float kMeterX[3] = { 1112.0f, 1130.0f, 1148.0f };   // IN, DELAY, OUT
+static const float kMeterW = 8.0f, kMeterTop = 540.0f, kMeterBottom = 680.0f;
+
+// position of the dry and wet faders: piecewise linear in dB, off at the bottom (as Tinplate)
+static const int kLawPoints = 6;
+static const float kLawDb[kLawPoints] = { -60.0f, -40.0f, -24.0f, -12.0f, 0.0f, 6.0f };
+static const float kLawPos[kLawPoints] = { 0.0f, 0.15f, 0.35f, 0.55f, 0.82f, 1.0f };
 
 // hover zones with a tooltip (knobs are handled separately)
 enum {
     kZoneCurveSel = 0, kZonePlot, kZoneReadout, kZoneSync, kZoneTimeInfo, kZoneMap, kZoneLengthInfo, kZonePreset,
-    kZoneBypass, kZoneTheme, kZoneAB, kZoneCopy, kZoneIn, kZoneWet, kZoneOut, kZoneRandom, kZonePingPong, kNumZones
+    kZoneBypass, kZoneTheme, kZoneAB, kZoneCopy, kZoneIn, kZoneWet, kZoneOut, kZoneRandom, kZonePingPong, kZoneLink,
+    kNumZones
 };
 
 struct Zone {
@@ -285,7 +297,7 @@ static const Zone kZones[kNumZones] = {
     { kLengthInfo, "RESPONSE",
       "The delay is played as one impulse response computed from the curves, up to 30 s: echoes "
       "longer than that fade out over its last seconds. Latency 256 samples + 5 ms, reported to the "
-      "host." },
+      "host (the dry signal is delayed as much)." },
     { kPreset, "PRESETS",
       "Click to choose a preset: factory presets, then yours (saved for all projects on this "
       "computer, curves included). Wheel: next / previous. A * means a setting or a curve was "
@@ -300,16 +312,21 @@ static const Zone kZones[kNumZones] = {
       "with the project." },
     { kCopy, "COPY",
       "Copies the current settings into the other set (A > B or B > A)." },
-    { { kMeterX - 46, kMeterY[0] - 7, kMeterW + 100, 16 }, "IN", "Input peak level, dBFS." },
-    { { kMeterX - 46, kMeterY[1] - 7, kMeterW + 100, 16 }, "DELAY",
-      "Peak level of the delay alone (after the filters and width, before the mix), dBFS." },
-    { { kMeterX - 46, kMeterY[2] - 7, kMeterW + 100, 16 }, "OUT", "Output peak level, dBFS." },
+    { { kMeterX[0] - 3, kMeterTop - 4, kMeterW + 6, kMeterBottom - kMeterTop + 28 }, "IN", "Input peak level, dBFS." },
+    { { kMeterX[1] - 3, kMeterTop - 4, kMeterW + 6, kMeterBottom - kMeterTop + 28 }, "DELAY",
+      "Peak level of the delay alone (after the filters and width, before the DELAY fader), dBFS." },
+    { { kMeterX[2] - 3, kMeterTop - 4, kMeterW + 6, kMeterBottom - kMeterTop + 28 }, "OUT",
+      "Output peak level, dBFS." },
     { kRandom, "RANDOM",
-      "Draws the three curves and every setting at random (Bypass, Tempo and Output kept). To come "
+      "Draws the three curves and every setting at random (Bypass, Tempo, Output and LINK kept). To come "
       "back, copy to the other set (A>B) first." },
     { kPingPong, "PING-PONG",
       "The input summed to mono; the echoes alternately left and right: the first on the left, the "
       "second on the right, and so on. Off: left to left, right to right." },
+    { kLink, "LINK",
+      "Links the DRY and DELAY faders as one mix, equal power (delay sin, dry cos of 90 degrees x "
+      "mix): raising one lowers the other, both at most 0 dB. When linking, the DRY fader sets the "
+      "mix. Linked, both show one parameter, Mix, which the host automates." },
 };
 
 static const int kHoverZoneBase = 100;
@@ -359,6 +376,9 @@ protected:
             return;   // keep the meters of the screenshot
 #endif
         fValues[index] = value;
+        // linked (by the host too): the faders show the levels of the mix
+        if ((index == kParamMix || index == kParamLink || index == kParamDry || index == kParamWet) && linked())
+            showMix();
         if (index < static_cast<uint32_t>(kParamFirstOutput) || index == kParamTempoUsed)
             repaint();
         else
@@ -392,6 +412,8 @@ protected:
                 fValues[i] = fPresetValues[i] = kSpectrolitePresets[index].values[i];
             fCurves.fromString(kSpectrolitePresets[index].curves);   // the DSP took them too
             fPresetCurves = fCurves;
+            if (linked())
+                showMix();
             repaint();
         }
     }
@@ -445,6 +467,7 @@ protected:
         drawTimeSection();
         drawOutputSection();
         drawBottom();
+        drawMixSection();
         if (fMenuOpen)
             drawPresetMenu();
         else if (fList >= 0)
@@ -469,7 +492,7 @@ protected:
         {
             if (ev.button == kMouseButtonLeft && fDrag >= 0)
             {
-                editParameter(knobParam(fDrag), false);
+                editParameter(target(knobParam(fDrag)), false);
                 fDrag = -1;
                 repaint();
                 return true;
@@ -546,6 +569,7 @@ protected:
         }
         if (kSync.contains(x, y)) { toggle(kParamSync); return true; }
         if (kPingPong.contains(x, y)) { toggle(kParamPingPong); return true; }
+        if (kLink.contains(x, y)) { toggleLink(); return true; }
 
         if (k < 0)
             return false;
@@ -564,7 +588,7 @@ protected:
 
         fDrag = k;
         fLastY = y;
-        editParameter(p, true);
+        editParameter(target(p), true);
         repaint();
         return true;
     }
@@ -606,7 +630,9 @@ protected:
         if (fDrag >= 0)
         {
             const int p = knobParam(fDrag);
-            const float pixels = (ev.mod & kModifierShift) ? 900.0f : 220.0f;
+            float pixels = (ev.mod & kModifierShift) ? 900.0f : 220.0f;
+            if (isFader(p))
+                pixels = 2.0f * kKnobs[fDrag].r * ((ev.mod & kModifierShift) ? 4.0f : 1.0f);   // follows the mouse
             const float norm = toNorm(p, fValues[p]) + (fLastY - y) / pixels;
             fLastY = y;
             changeValue(p, fromNorm(p, norm));
@@ -797,10 +823,34 @@ private:
         return k == kKnobPre && sync() ? static_cast<int>(kParamPreBeats) : kKnobs[k].param;
     }
 
-    // knob position: range and filters logarithmic, the others linear
+    static bool isFader(const int p) { return p == kParamDry || p == kParamWet || p == kParamOutput; }
+
+    // position of the dry and wet faders: piecewise linear in dB (kLawDb, kLawPos)
+    static float levelToNorm(const float db)
+    {
+        if (db <= kLawDb[0])
+            return 0.0f;
+        for (int i = 1; i < kLawPoints; ++i)
+            if (db <= kLawDb[i])
+                return kLawPos[i - 1] + (kLawPos[i] - kLawPos[i - 1]) * (db - kLawDb[i - 1]) / (kLawDb[i] - kLawDb[i - 1]);
+        return 1.0f;
+    }
+
+    static float normToLevel(const float n)
+    {
+        for (int i = 1; i < kLawPoints; ++i)
+            if (n <= kLawPos[i])
+                return kLawDb[i - 1] + (kLawDb[i] - kLawDb[i - 1]) * (n - kLawPos[i - 1]) / (kLawPos[i] - kLawPos[i - 1]);
+        return kLawDb[kLawPoints - 1];
+    }
+
+    // knob position: range and filters logarithmic, dry and wet levels by the law of the faders,
+    // the others linear
     static float toNorm(const int p, const float v)
     {
         const SpectroliteRange& r = kSpectroliteRanges[p];
+        if (p == kParamDry || p == kParamWet)
+            return levelToNorm(v);
         if (logarithmic(p))
             return std::log(std::fmax(v, r.min) / r.min) / std::log(r.max / r.min);
         return (v - r.min) / (r.max - r.min);
@@ -810,6 +860,8 @@ private:
     {
         const SpectroliteRange& r = kSpectroliteRanges[p];
         n = std::fmin(std::fmax(n, 0.0f), 1.0f);
+        if (p == kParamDry || p == kParamWet)
+            return normToLevel(n);
         if (logarithmic(p))
             return r.min * std::pow(r.max / r.min, n);
         const float v = r.min + n * (r.max - r.min);
@@ -828,8 +880,37 @@ private:
         return static_cast<float>(i < 0 ? 0 : i >= count ? count - 1 : i);
     }
 
+    bool linked() const { return fValues[kParamLink] > 0.5f; }
+
+    // linked: the dry and delay faders are views of the parameter Mix
+    bool viewOfMix(const int p) const { return linked() && !fLoading && (p == kParamDry || p == kParamWet); }
+
+    // the parameter an edit of p writes
+    int target(const int p) const { return viewOfMix(p) ? static_cast<int>(kParamMix) : p; }
+
+    // faders at the levels of the mix (display only: the levels themselves are not written)
+    void showMix()
+    {
+        fValues[kParamWet] = SpectroliteLaw::mixWetDb(fValues[kParamMix]);
+        fValues[kParamDry] = SpectroliteLaw::mixDryDb(fValues[kParamMix]);
+    }
+
     void changeValue(const int p, const float v)
     {
+        if (viewOfMix(p))
+        {
+            // linked: a fader sets the mix (both at most 0 dB)
+            const float g = SpectroliteLaw::levelGain(std::fmin(v, 0.0f));
+            const float mix = p == kParamWet ? SpectroliteLaw::mixOfWetGain(g) : SpectroliteLaw::mixOfDryGain(g);
+            if (fValues[kParamMix] != mix)
+            {
+                fValues[kParamMix] = mix;
+                setParameterValue(kParamMix, mix);
+            }
+            showMix();
+            repaint();
+            return;
+        }
         if (fValues[p] == v)
             return;
         fValues[p] = v;
@@ -840,9 +921,32 @@ private:
     // one complete edit gesture
     void setOnce(const int p, const float v)
     {
-        editParameter(p, true);
+        const int t = target(p);
+        editParameter(t, true);
         changeValue(p, v);
-        editParameter(p, false);
+        editParameter(t, false);
+    }
+
+    // link or unlink the dry and delay faders (parameters Link and Mix, applied by the DSP).
+    // Linking: the dry fader sets the mix.  Unlinking: the levels take those shown (no jump).
+    void toggleLink()
+    {
+        if (!linked())
+        {
+            const float g = SpectroliteLaw::levelGain(std::fmin(fValues[kParamDry], 0.0f));
+            setOnce(kParamMix, SpectroliteLaw::mixOfDryGain(g));
+            setOnce(kParamLink, 1.0f);
+            showMix();
+        }
+        else
+        {
+            const float wet = fValues[kParamWet], dry = fValues[kParamDry];
+            setOnce(kParamLink, 0.0f);
+            fValues[kParamWet] = fValues[kParamDry] = 1e9f;   // force the writes
+            setOnce(kParamWet, wet);
+            setOnce(kParamDry, dry);
+        }
+        repaint();
     }
 
     void toggle(const int p) { setOnce(p, fValues[p] > 0.5f ? 0.0f : 1.0f); }
@@ -968,6 +1072,7 @@ private:
     // loads a set of values: one edit gesture per parameter, remembered to show the "*"
     void loadValues(const float values[kPresetParamCount])
     {
+        fLoading = true;   // the values are taken as they are, link or not
         for (int i = 0; i < kPresetParamCount; ++i)
         {
             if (!isPresetParam(i))
@@ -975,13 +1080,17 @@ private:
             setOnce(i, values[i]);
             fPresetValues[i] = values[i];
         }
+        fLoading = false;
+        if (linked())
+            showMix();
         repaint();
     }
 
     // RANDOM: every preset setting drawn uniformly over the travel of its knob (logarithmic ones
 
     // RANDOM: every preset setting drawn uniformly over the travel of its knob (logarithmic ones too),
-    // lists one of their values; Bypass, Tempo and Output kept; the curves: 2 to 5 points each, delay
+    // lists one of their values; Bypass, Tempo, Output and Link kept (linked: Mix drawn; not: Dry and
+    // Delay from -24 to 0 dB); the curves: 2 to 5 points each, delay
     // anywhere, feedback up to 80 %, level -12 to +2 dB.  Shown as the preset "Random"
     void randomize()
     {
@@ -990,8 +1099,10 @@ private:
         for (int i = 0; i < kPresetParamCount; ++i)
         {
             const SpectroliteRange& r = kSpectroliteRanges[i];
-            if (!isPresetParam(i) || i == kParamTempo || i == kParamOutput)
+            if (!isPresetParam(i) || i == kParamTempo || i == kParamOutput || i == kParamLink)
                 values[i] = fValues[i];
+            else if (i == kParamDry || i == kParamWet)
+                values[i] = linked() ? fValues[i] : -24.0f * draw(fRandom);
             else if (whole(i))
             {
                 std::uniform_int_distribution<int> pick(static_cast<int>(r.min), static_cast<int>(r.max));
@@ -1258,7 +1369,8 @@ private:
     bool presetModified() const
     {
         for (int i = 0; i < kPresetParamCount; ++i)
-            if (isPresetParam(i) && std::fabs(fValues[i] - fPresetValues[i]) > 1e-4f)
+            if (isPresetParam(i) && !((i == kParamDry || i == kParamWet) && linked() && fPresetValues[kParamLink] > 0.5f)
+                && std::fabs(fValues[i] - fPresetValues[i]) > 1e-4f)
                 return true;
         return fCurves != fPresetCurves;
     }
@@ -1287,6 +1399,12 @@ private:
         {
             const KnobDef& k = kKnobs[i];
             const float dx = x - k.cx, dy = y - k.cy, r = k.r + 8.0f;
+            if (isFader(k.param))
+            {
+                if (std::fabs(dx) <= 16.0f && std::fabs(dy) <= k.r + 10.0f)
+                    return i;
+                continue;
+            }
             if (dx * dx + dy * dy <= r * r)
                 return i;
         }
@@ -1408,6 +1526,13 @@ private:
                 std::snprintf(buf, size, "off");
             else
                 frequencyText(v, buf, size);
+            break;
+        case kParamDry:
+        case kParamWet:
+            if (v <= kLevelOff + 0.05f)
+                std::snprintf(buf, size, "off");
+            else
+                std::snprintf(buf, size, "%+.1f dB", v);
             break;
         case kParamWidth:
         case kParamMix:    std::snprintf(buf, size, "%.0f %%", v); break;
@@ -1820,6 +1945,7 @@ private:
         panel(kSecTime);
         panel(kSecOut);
         panel(kBottom);
+        panel(kSecMix);
     }
 
     void drawHeader()
@@ -2132,12 +2258,142 @@ private:
 
     void drawOutputSection()
     {
-        sectionTitle(kSecOut, "3", "OUTPUT", "");
-        label(kPingPong.x - 10, kPingPong.y + kPingPong.h * 0.5f, 9, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE,
-              "on the delay, then the mix", 0.5f);
+        sectionTitle(kSecOut, "3", "TONE & WIDTH", "of the delay");
         button(kPingPong, fValues[kParamPingPong] > 0.5f, "PING-PONG", 9);
-        for (int k = kKnobMix; k <= kKnobWidth; ++k)
+        label(kPingPong.x + kPingPong.w * 0.5f, kPingPong.y + kPingPong.h + 28, 11, fT->text,
+              ALIGN_CENTER | ALIGN_MIDDLE, "STEREO", 1.5f);
+        for (int k = kKnobLowCut; k <= kKnobWidth; ++k)
             drawKnob(k);
+    }
+
+    void drawMixSection()
+    {
+        sectionTitle(kSecMix, "4", "MIX", "");
+        // scale of the dry and delay faders, on the left of the dry one
+        const KnobDef& f = kKnobs[kKnobDry];
+        const float marks[] = { 6.0f, 0.0f, -12.0f, -24.0f, -40.0f, -60.0f };
+        for (const float db : marks)
+        {
+            char b[8];
+            std::snprintf(b, sizeof(b), db <= kLevelOff ? "-inf" : db > 0.0f ? "+%.0f" : "%.0f", db);
+            label(f.cx - 15, f.cy + f.r - 2.0f * f.r * levelToNorm(db), 7.5f, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, b);
+        }
+        drawKnob(kKnobDry);
+        drawKnob(kKnobWet);
+        drawKnob(kKnobOutput);
+        drawLink();
+        drawMeters();
+    }
+
+    // chain between the dry and delay faders: whole when linked, broken when not
+    void drawLink()
+    {
+        const float cx = kLink.x + kLink.w * 0.5f, cy = kLink.y + kLink.h * 0.5f;
+        const bool hover = fHover == kHoverZoneBase + kZoneLink;
+        strokeWidth(1.6f);
+        strokeColor(linked() ? fT->gold : hover ? fT->text : fT->dim);
+        beginPath();
+        if (linked())
+        {
+            roundedRect(cx - 9.5f, cy - 3.5f, 11.0f, 7.0f, 3.5f);
+            roundedRect(cx - 1.5f, cy - 3.5f, 11.0f, 7.0f, 3.5f);
+        }
+        else
+        {
+            roundedRect(cx - 11.0f, cy - 3.5f, 9.0f, 7.0f, 3.5f);
+            roundedRect(cx + 2.0f, cy - 3.5f, 9.0f, 7.0f, 3.5f);
+            moveTo(cx - 1.0f, cy - 5.0f);
+            lineTo(cx - 0.2f, cy - 8.0f);
+            moveTo(cx + 1.0f, cy + 5.0f);
+            lineTo(cx + 0.2f, cy + 8.0f);
+        }
+        stroke();
+    }
+
+    // vertical fader: track, fill from the bottom to the cap, ticks, label and value below
+    void drawFader(const int i)
+    {
+        const KnobDef& k = kKnobs[i];
+        const int p = k.param;
+        const bool active = i == fHover || i == fDrag || i == fEdit;
+        const float n = toNorm(p, fValues[p]);
+        const float top = k.cy - k.r, bottom = k.cy + k.r, y = bottom - 2.0f * k.r * n;
+
+        beginPath();
+        roundedRect(k.cx - 3.0f, top - 3.0f, 6.0f, 2.0f * k.r + 6.0f, 3.0f);
+        fillColor(fT->deepWell);
+        fill();
+        if (n > 0.001f)
+        {
+            beginPath();
+            roundedRect(k.cx - 3.0f, y, 6.0f, bottom + 3.0f - y, 3.0f);
+            fillPaint(linearGradient(0, bottom, 0, top, fT->deep, active ? fT->gold : fT->hot));
+            fill();
+        }
+        // ticks: 0 dB and the marks of the scale
+        beginPath();
+        if (p == kParamOutput)
+        {
+            for (float db = -24.0f; db <= 12.0f; db += 12.0f)
+            {
+                const float ty = bottom - 2.0f * k.r * toNorm(p, db);
+                moveTo(k.cx + 8.0f, ty + 0.5f);
+                lineTo(k.cx + (db == 0.0f ? 15.0f : 12.0f), ty + 0.5f);
+            }
+        }
+        else
+        {
+            const float marks[] = { 6.0f, 0.0f, -12.0f, -24.0f, -40.0f };
+            for (const float db : marks)
+            {
+                const float ty = bottom - 2.0f * k.r * levelToNorm(db);
+                moveTo(k.cx - 12.0f, ty + 0.5f);
+                lineTo(k.cx - (db == 0.0f ? 7.0f : 9.0f), ty + 0.5f);
+            }
+        }
+        strokeWidth(1.0f);
+        strokeColor(fT->grid);
+        stroke();
+
+        // cap
+        beginPath();
+        roundedRect(k.cx - 13.0f, y - 6.0f + 2.0f, 26.0f, 12.0f, 3.0f);
+        fillColor(fT->knobShadow);
+        fill();
+        beginPath();
+        roundedRect(k.cx - 13.0f, y - 6.0f, 26.0f, 12.0f, 3.0f);
+        fillPaint(linearGradient(0, y - 6.0f, 0, y + 6.0f, fT->knob0, fT->knob1));
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->knobEdge);
+        stroke();
+        beginPath();
+        moveTo(k.cx - 9.0f, y + 0.5f);
+        lineTo(k.cx + 9.0f, y + 0.5f);
+        strokeWidth(1.6f);
+        strokeColor(active ? fT->gold : fT->pointer);
+        stroke();
+
+        char buf[48];
+        valueText(p, buf, sizeof(buf), false);
+        label(k.cx, bottom + 19.0f, 9.5f, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, k.label, 1.0f);
+        const float vy = bottom + 33.0f;
+        if (i == fEdit)
+        {
+            const float bw = 46.0f, bx = k.cx - bw * 0.5f;
+            beginPath();
+            roundedRect(bx, vy - 9, bw, 18, 4);
+            fillColor(fT->deepWell);
+            fill();
+            strokeWidth(1.0f);
+            strokeColor(fT->gold);
+            stroke();
+            char e[40];
+            std::snprintf(e, sizeof(e), "%s_", fEditText);
+            label(k.cx, vy, 10.5f, fT->gold, ALIGN_CENTER | ALIGN_MIDDLE, e);
+        }
+        else
+            label(k.cx, vy, 9.5f, active ? fT->gold : fT->dim, ALIGN_CENTER | ALIGN_MIDDLE, buf);
     }
 
     // box of a list: label below, as a knob; faint while it has no effect
@@ -2211,6 +2467,11 @@ private:
     // faint while it has no effect with the other settings
     void drawKnob(const int i)
     {
+        if (isFader(kKnobs[i].param))
+        {
+            drawFader(i);
+            return;
+        }
         const bool active = knobActive(i);
         if (!active)
             globalAlpha(0.35f);
@@ -2309,46 +2570,51 @@ private:
         }
     }
 
+    // vertical peak meter, -60 .. +6 dBFS, its name under it
     void meterBar(const int row, const char* name, const float db)
     {
-        const float y = kMeterY[row] - kMeterH * 0.5f;
-        label(kMeterX - 8, kMeterY[row], 9.5f, fT->text, ALIGN_RIGHT | ALIGN_MIDDLE, name, 1);
+        const float x = kMeterX[row], h = kMeterBottom - kMeterTop;
         beginPath();
-        roundedRect(kMeterX, y, kMeterW, kMeterH, 2);
+        roundedRect(x, kMeterTop, kMeterW, h, 2);
         fillColor(fT->deepWell);
         fill();
         strokeWidth(1.0f);
         strokeColor(fT->meterEdge);
         stroke();
-
-        // -60 .. +6 dBFS
         const float f = std::fmin(std::fmax((db + 60.0f) / 66.0f, 0.0f), 1.0f);
         if (f > 0.002f)
         {
+            const float top = kMeterBottom - 1.5f - (h - 3.0f) * f;
             beginPath();
-            roundedRect(kMeterX + 1.5f, y + 1.5f, (kMeterW - 3.0f) * f, kMeterH - 3.0f, 1.5f);
-            fillPaint(linearGradient(kMeterX, 0, kMeterX + kMeterW, 0, fT->map1, row == 1 ? fT->map2 : fT->map3));
+            roundedRect(x + 1.5f, top, kMeterW - 3.0f, kMeterBottom - 1.5f - top, 1.5f);
+            fillPaint(linearGradient(0, kMeterBottom, 0, kMeterTop, fT->map1, row == 1 ? fT->map2 : fT->map3));
             fill();
         }
         // 0 dBFS tick
-        const float x0 = kMeterX + 1.5f + (kMeterW - 3.0f) * (60.0f / 66.0f);
+        const float y0 = kMeterBottom - 1.5f - (h - 3.0f) * (60.0f / 66.0f);
         beginPath();
-        moveTo(x0 + 0.5f, y - 2);
-        lineTo(x0 + 0.5f, y + kMeterH + 2);
+        moveTo(x - 2, y0 + 0.5f);
+        lineTo(x + kMeterW + 2, y0 + 0.5f);
         strokeColor(fT->gridZero);
         stroke();
-
-        char b[16];
-        std::snprintf(b, sizeof(b), db <= -59.9f ? "-inf" : "%.1f", db);
-        label(kMeterX + kMeterW + 8, kMeterY[row], 9.5f, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b);
+        label(x + kMeterW * 0.5f, kMeterBottom + 19.0f, 7.5f, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, name);
     }
-
 
     void drawMeters()
     {
         meterBar(0, "IN", fValues[kParamMeterIn]);
-        meterBar(1, "DELAY", fValues[kParamMeterWet]);
+        meterBar(1, "DEL", fValues[kParamMeterWet]);
         meterBar(2, "OUT", fValues[kParamMeterOut]);
+        // dBFS scale on the left of the bars
+        const float h = kMeterBottom - kMeterTop;
+        const float marks[] = { 0.0f, -12.0f, -24.0f, -36.0f, -48.0f, -60.0f };
+        for (const float db : marks)
+        {
+            const float y = kMeterBottom - 1.5f - (h - 3.0f) * ((db + 60.0f) / 66.0f);
+            char b[8];
+            std::snprintf(b, sizeof(b), "%.0f", db);
+            label(kMeterX[0] - 4.0f, y, 7, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, b);
+        }
     }
 
     void legendLine(const float y, const Color& c, const bool dashed, const char* text)
@@ -2467,7 +2733,6 @@ private:
         label(bx + 44, by + bh * 0.5f, 8, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, "dB");
         drawMap();
         drawLengthInfo();
-        drawMeters();
     }
 
     void drawMap()
@@ -2527,11 +2792,13 @@ private:
         }
     }
 
+    // one line over the echoes: RESPONSE, its length, the latency on the right
     void drawLengthInfo()
     {
         const Rect& r = kLengthInfo;
+        const float y = r.y + r.h * 0.5f;
         char b[96], s0[24], s1[24];
-        label(r.x, r.y + 8, 10, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, "RESPONSE", 1);
+        label(r.x, y, 10, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, "RESPONSE", 1);
         if (fLength.silent)
             std::snprintf(b, sizeof(b), "silent (LEVEL at -inf everywhere)");
         else if (fLength.fadeStart < 0.0)
@@ -2545,10 +2812,10 @@ private:
             secondsText(fLength.fadeStart, s1, sizeof(s1));
             std::snprintf(b, sizeof(b), "cut at 30 s (%s needed), fading from %s", s0, s1);
         }
-        label(r.x, r.y + 26, 9.5f, fLength.fadeStart >= 0.0 ? fT->gold : fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b, 0.2f);
-        std::snprintf(b, sizeof(b), "latency %d samples (%.1f ms)", SpectroliteConv::kHeadBlock + lookAheadSamples(sampleRate()),
-                      1e3 * (SpectroliteConv::kHeadBlock + lookAheadSamples(sampleRate())) / sampleRate());
-        label(r.x, r.y + 42, 9.5f, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, b, 0.2f);
+        label(r.x + 84, y, 9.5f, fLength.fadeStart >= 0.0 ? fT->gold : fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b, 0.2f);
+        const int lat = SpectroliteConv::kHeadBlock + lookAheadSamples(sampleRate());
+        std::snprintf(b, sizeof(b), "latency %d samples (%.1f ms)", lat, 1e3 * lat / sampleRate());
+        label(r.x + r.w, y, 9.5f, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, b, 0.2f);
     }
 
 
@@ -2732,7 +2999,10 @@ private:
             std::snprintf(title, sizeof(title), "%s  %s", d.label, v);
             help = d.help;
             const float r = d.r + 10;
-            anchor = { d.cx - r, d.cy - r, 2 * r, 2 * r };
+            if (isFader(d.param))
+                anchor = { d.cx - 20, d.cy - r, 40, 2 * r + 30 };
+            else
+                anchor = { d.cx - r, d.cy - r, 2 * r, 2 * r };
         }
         else
         {
@@ -2785,7 +3055,7 @@ private:
     spectrolite::Profiles fProfiles;
     spectrolite::Length fLength;
     // map of the echoes: image, and the theme it was made for (-1: to make again)
-    static const int kMapW = 350, kMapH = 111;   // half the size drawn
+    static const int kMapW = 375, kMapH = 103;   // half the size drawn
     NanoImage fMap;
     int fMapTheme = -1;
     double fPre = 0.0;            // pre-delay heard, s (the map starts the echoes after it)
@@ -2800,6 +3070,7 @@ private:
     const Theme* fT = &kThemes[SpectrolitePrefs::kThemeSchiller];
     FontId fFont = 0;
     int fDrag = -1, fHover = -1, fEdit = -1;
+    bool fLoading = false;   // loadValues: no linking
     int fList = -1, fListHover = -1;   // open list (kLists) and the row under the mouse
     int fLastClickTarget = -1;
     uint fLastClickTime = 0;

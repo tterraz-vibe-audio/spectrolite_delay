@@ -17,7 +17,22 @@ LV2 Linux, GPL 3. Étude et décisions : `../ETUDE_DELAY_SPECTRAL.md` (S-D1 à S
   Validateur VST3 47/47 Linux et Windows (les messages « bypass » de l'étape 2a ont disparu avec l'interface ;
   reste l'assertion `outparamsptr` de DPF, sans échec, comme Thumpsten). Captures `build/captures/` (non
   suivi). **Non essayée dans un vrai hôte** (souris, saisie au clavier, menus, redimensionnement).
-- Reste : écoute et essai dans un hôte, préréglages à l'oreille, manuels, installateur, dépôt GitHub.
+- **Pré-retard et ping-pong** (commit `e61c1d6`, 2026-12-15) : PRE-DELAY (0-1 s, ou 0-4 temps arrondis à GRID
+  avec Sync ; tampon circulaire devant la convolution, fondu de 20 ms) ; PING-PONG (entrée en mono, échos pairs
+  à gauche, impairs à droite ; même coût). Sans eux, sortie identique au bit.
+- **Anticipation de 5 ms** (commit `8a30af9`) : là où la courbe DELAY vaut 0 sur une bande, la partie acausale
+  de la réponse était coupée (ondulation du niveau de −21 à +6 dB sur Dispersion zap) ; réponse calculée 5 ms
+  plus tard, son sec retardé d'autant (latence 256 échantillons + 5 ms) : ondulation < 0,12 dB.
+- **Section 4 MIX** (2026-12-16) : faders DRY, DELAY, OUTPUT et vu-mètres verticaux comme dans Tinplate ;
+  paramètres `dry`, `wet` (−60 = off … +6 dB), `link` (défaut lié) ; liés, les deux faders montrent `mix`
+  (puissance constante, automatisé par l'hôte) ; en liant, DRY fixe le mélange ; en déliant, les niveaux
+  prennent ceux affichés. Section 3 devenue TONE & WIDTH (filtres, largeur, PING-PONG) ; RESPONSE sur une
+  ligne au-dessus de la carte des échos. Préréglages d'usine inchangés (liés). Paramètres insérés avant `mix` :
+  indices décalés (rien de publié). `clap_check` 12 cas (dont deux déliés), validateur 47/47 Linux et Windows.
+- **Manuel français** `doc/manuel.tex` (brouillon, 9 pages ; captures `doc/captures/`, figures `doc/figures.py`) :
+  à jour de tout ce qui précède ; compiler dans `build/doc/` (`pdflatex -output-directory=../build/doc`, ×3).
+  Manuel anglais à faire.
+- Reste : écoute et essai dans un hôte, préréglages à l'oreille, manuel anglais, installateur, dépôt GitHub.
 
 ## Fichiers
 
@@ -32,7 +47,7 @@ LV2 Linux, GPL 3. Étude et décisions : `../ETUDE_DELAY_SPECTRAL.md` (S-D1 à S
 | `tools/ecoute.sh`, `tools/boucle.py`, `tools/phrase_pluck.py` | rendus d'écoute dans `build/ecoute/` |
 | `plugin/SpectroliteParams.hpp` | paramètres, états (`ab`, `curves`), préréglages d'usine (paramètres + courbes), `SpectroliteLaw::settings` |
 | `plugin/SpectrolitePlugin.cpp` | DSP du greffon (fil de construction et fondu de Noise Padifier, tempo de l'hôte pour Sync) |
-| `tools/clap_check.cpp` | hôte CLAP minimal : sortie du greffon contre la réponse calculée (défauts, courbes d'un projet ou changées en marche, Sync au tempo de l'hôte ou à Tempo) |
+| `tools/clap_check.cpp` | hôte CLAP minimal : sortie du greffon contre la réponse calculée (12 cas : défauts, courbes d'un projet ou changées en marche, Sync au tempo de l'hôte ou à Tempo, pré-retard, ping-pong, faders déliés) |
 | `plugin/SpectroliteUI.cpp` | interface (NanoVG) : structure de celle de Noise Padifier, éditeur de courbes de Thumpsten ; tout est décrit en tête du fichier |
 | `plugin/SpectrolitePrefs.hpp`, `plugin/SpectroliteUserPresets.hpp` | thème (préférence de l'utilisateur), préréglages de l'utilisateur (`~/.config/spectrolite/presets/`, clé `curves`) |
 | `tests/test_prefs.cpp`, `tests/test_user_presets.cpp` | 7 + 22 contrôles (courbes à 32 points relues exactement, locale à virgule) |
@@ -79,7 +94,8 @@ tempo (crans de 1/16), Long highs, Laser ; `pluck/` : les mêmes sur la phrase d
   menus (BEATS, GRID, préréglages, enregistrement), A/B, RANDOM, redimensionnement ; reconstruction de la
   réponse pendant qu'on glisse un point (jusqu'à 0,2 s à 30 s : à juger à l'oreille, sinon construction
   en plusieurs fils).
-- Préréglages à l'oreille ; manuels FR/EN, `README.md`, installateur, logo, dépôt GitHub (accord).
+- Vrai hôte aussi : faders (glisser, lien, automation de `mix` liée), vu-mètres.
+- Préréglages à l'oreille ; manuel anglais, `README.md`, installateur, logo, dépôt GitHub (accord).
 - Captures : version autonome Windows `make -j1 -C plugin jack BUILD_DIR_SUFFIX=-demo
   DPF_TARGET_DIR=../build-demo/bin` + variables MinGW de `build.sh` +
   `CXXFLAGS="-DSPECTROLITE_UI_DEMO=-1 -DSPECTROLITE_UI_DEMO_THEME=<0|1> -DSPECTROLITE_UI_DEMO_PRESET=<n>
