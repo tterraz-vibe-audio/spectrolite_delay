@@ -14,7 +14,7 @@
  *   (L, R) -> ring buffer -> pre-delay (a tap; a change crossfades two taps in 20 ms) -> with
  *   Ping-pong, the mono sum (L + R) / 2 on both inputs (crossfaded in 20 ms) -> convolution,
  *   L -> L and R -> R with the same response, or with Ping-pong the even echoes left and the
- *   odd ones right (Convolver.hpp: blocks of 256 samples; the response starts kLookAhead late,
+ *   odd ones right, or (diffusion, pan) a response for each side (DelayIR.hpp; Convolver.hpp: blocks of 256 samples; the response starts kLookAhead late,
  *   latency 256 samples + kLookAhead, reported to the host) -> low cut ->
  *   high cut -> width -> wet;
  *   out = wet x gw + dry x gd (dry: the ring buffer read the latency back); gw, gd: the Dry and
@@ -262,6 +262,10 @@ protected:
         case kParamPreBeats: set(p, "Pre-delay (beats)", "prebeats", ""); break;
         case kParamPingPong:
             set(p, "Ping-pong", "pingpong", "");
+            p.hints |= kParameterIsBoolean | kParameterIsInteger;
+            break;
+        case kParamPanCurve:
+            set(p, "Pan curve", "pancurve", "");
             p.hints |= kParameterIsBoolean | kParameterIsInteger;
             break;
         case kParamLowCut:
@@ -619,7 +623,7 @@ private:
     SpectroliteConv::IRSet* build(const spectrolite::Settings& s) const
     {
         const spectrolite::Response r = spectrolite::build(s);
-        const float* hp[2][2] = { { r.h.data(), nullptr }, { nullptr, (s.pingPong ? r.h2 : r.h).data() } };
+        const float* hp[2][2] = { { r.h.data(), nullptr }, { nullptr, (r.h2.empty() ? r.h : r.h2).data() } };
         return new SpectroliteConv::IRSet(*fSetups, hp, static_cast<int>(r.h.size()));
     }
 

@@ -57,16 +57,21 @@ subdivision du tempo, ou bien seuls les graves peuvent se répéter, ou seuls le
 Avec des temps courts (quelques dizaines de millisecondes), le délai ne fait plus d'échos
 distincts : il \emph{disperse} le son, comme l'effet « zap » d'un kick ou un tir laser.
 
-Trois courbes sur l'axe des fréquences (20\,Hz à 20\,kHz, échelle logarithmique) décident de tout :
+Cinq courbes sur l'axe des fréquences (20\,Hz à 20\,kHz, échelle logarithmique) décident de tout :
 \begin{itemize}
 \item \ctl{DELAY} : le retard du premier écho de chaque fréquence ;
 \item \ctl{FEEDBACK} : la part de chaque écho qui revient, donc combien de temps les échos durent ;
-\item \ctl{LEVEL} : le niveau des échos, de $-60$ à $+6$\dB{} (tout en bas : rien).
+\item \ctl{LEVEL} : le niveau des échos, de $-60$ à $+6$\dB{} (tout en bas : rien) ;
+\item \ctl{DIFFUSION} : combien chaque écho se fond en un souffle de réverbération, un peu plus à
+  chaque écho (tout en haut : une réverbération) ;
+\item \ctl{PAN} : la place des échos de chaque fréquence entre gauche et droite (avec \ctl{PAN CURVE}) ; avec \ctl{PING-PONG}, la largeur du ping-pong.
 \end{itemize}
 L'écho $n$ ($n = 0, 1, \ldots$) de la fréquence $f$ arrive à $(n+1)\,\tau(f)$, au niveau
 $a(f)\,g(f)^n$ ($\tau$ : DELAY, $g$ : FEEDBACK, $a$ : LEVEL). Le délai est calculé en une seule
 réponse impulsionnelle, jouée par convolution (section~\ref{sec:algo}) : tout ce qui est dessiné
-est entendu exactement, sans filtres en série ni artefacts de balayage.
+est entendu exactement, sans filtres en série ni artefacts de balayage. Les graves peuvent ainsi
+garder des échos nets pendant que les aigus se dissolvent en réverbération, ou les aigus partir à
+droite et les graves rester au centre.
 
 Spectrolite Delay est un logiciel libre (licence GPL~3 ou ultérieure). Il existe en greffon VST3
 et CLAP pour Windows et Linux, et en LV2 pour Linux.
@@ -120,7 +125,7 @@ vu-mètres. En bas à gauche, la carte des échos (\ctl{ECHOES}) et la longueur 
   \ctl{B>A}) copie le jeu actif dans l'autre. Les deux sont enregistrés avec le projet.
 \item \ctl{SCHILLER | FROST} : thème sombre (les reflets de la labradorite) ou clair, gardé pour
   toutes les instances.
-\item \ctl{RANDOM} : tire au hasard les trois courbes et tous les réglages sauf \ctl{TEMPO},
+\item \ctl{RANDOM} : tire au hasard les cinq courbes et tous les réglages sauf \ctl{TEMPO},
   \ctl{OUTPUT}, la chaîne de \ctl{MIX} et le contournement. Pour revenir en arrière, copiez d'abord vers l'autre jeu
   (\ctl{A>B}).
 \item \ctl{ACTIVE} / \ctl{BYPASSED} : contourne l'effet (fondu de 10\,ms, sans clic ; le signal
@@ -128,9 +133,9 @@ vu-mètres. En bas à gauche, la carte des échos (\ctl{ECHOES}) et la longueur 
 \end{itemize}
 
 \subsection{1 CURVES : dessiner les courbes}
-Le sélecteur \ctl{DELAY | FEEDBACK | LEVEL} choisit la courbe à dessiner ; les deux autres sont
-tracées en trait fin. L'axe horizontal va de 20\,Hz à 20\,kHz (échelle logarithmique), l'axe
-vertical est gradué dans l'unité de la courbe (ms ou temps, \%, dB). Avec la souris :
+Le sélecteur \ctl{DELAY | FEEDBACK | LEVEL | DIFFUSION | PAN} choisit la courbe à dessiner ; les
+autres sont tracées en trait fin. L'axe horizontal va de 20\,Hz à 20\,kHz (échelle logarithmique), l'axe
+vertical est gradué dans l'unité de la courbe (ms ou temps, \%, dB, position de L~100 à R~100). Avec la souris :
 \begin{itemize}
 \item glisser un point (\textsf{Maj} : réglage fin) ; les deux bouts ne bougent qu'en hauteur ;
 \item glisser le petit losange au milieu d'un segment le courbe (vers le haut : il se bombe vers
@@ -138,11 +143,12 @@ vertical est gradué dans l'unité de la courbe (ms ou temps, \%, dB). Avec la s
 \item double-clic dans le vide : ajoute un point (32 au plus) ;
 \item double-clic ou clic droit sur un point : le retire ;
 \item double-clic sur un bout : la courbe redevient plate, à sa valeur par défaut (DELAY 30\,\%
-  de \ctl{RANGE}, FEEDBACK 38\,\%, LEVEL 0\dB).
+  de \ctl{RANGE}, FEEDBACK 38\,\%, LEVEL 0\dB, DIFFUSION 0, PAN au centre).
 \end{itemize}
 La courbe \emph{entendue} est tracée en pointillés : la courbe lissée par \ctl{SMOOTH} et, avec
 \ctl{SYNC}, aux retards arrondis par \ctl{GRID}. Sous le graphique, \ctl{AT THIS FREQUENCY} donne,
-à la fréquence sous la souris, le retard, le retour, le niveau entendus et la durée de ses échos
+à la fréquence sous la souris, le retard, le retour, le niveau, la diffusion et la position
+entendus, et la durée de ses échos
 (jusqu'à $-60$\dB). Chaque changement refait la réponse, entendue après un court fondu
 (section~\ref{sec:algo}).
 
@@ -151,7 +157,9 @@ La courbe \emph{entendue} est tracée en pointillés : la courbe lissée par \ct
 \item \ctl{ECHOES} : chaque écho, le temps de gauche à droite et la fréquence de bas en haut
   (20\,Hz à 20\,kHz). Le premier écho de chaque fréquence est à son retard, les suivants au
   double, au triple\ldots{} (après \ctl{PRE-DELAY}) ; la couleur donne le niveau, jusqu'à $-48$\dB. Une courbe DELAY en
-  pente fait des lignes obliques : des \emph{chirps}, glissements de fréquence.
+  pente fait des lignes obliques : des \emph{chirps}, glissements de fréquence. Avec
+  \ctl{DIFFUSION}, chaque écho garde sa part nette et la part diffuse forme un voile qui le suit
+  (figure~\ref{fig:diffusion}).
 \item \ctl{RESPONSE} : la longueur de la réponse (jusqu'au dernier écho à $-90$\dB) ; au-delà de
   30\,s, la réponse est coupée et ses dernières secondes s'éteignent (section~\ref{sec:algo}). La
   latence, 256 échantillons plus 5\,ms, est rappelée à droite.
@@ -186,7 +194,7 @@ Réglage & Plage & Défaut & Rôle \\
 \ctl{GRID} & off, 1/32, 1/16T, 1/16, 1/8T, 1/8, 1/4 & 1/16 & pas des retards avec \ctl{SYNC} (T :
   triolet) \\
 \ctl{TEMPO} & 40 -- 240\,BPM & 120 & tempo avec \ctl{SYNC} quand l'hôte n'en donne pas \\
-\ctl{SMOOTH} & 0 -- 1 octave & 0 (off) & lissage des trois courbes sur la fréquence \\
+\ctl{SMOOTH} & 0 -- 1 octave & 0 (off) & lissage des cinq courbes sur la fréquence \\
 \ctl{PRE-DELAY} & 0 -- 1\,s ; 0 -- 4 temps & off & attente avant tous les échos (avec \ctl{SYNC}
   en temps, arrondie au pas de \ctl{GRID}) \\
 \bottomrule
@@ -201,7 +209,7 @@ courbe dessinée devient un escalier de subdivisions du tempo. Le tempo est celu
 donne un, sinon \ctl{TEMPO} ; un changement de tempo de l'hôte refait la réponse. \ctl{GRID} off :
 retards continus, proportionnels au temps.
 
-\paragraph{SMOOTH.} Lisse les trois courbes par une gaussienne dont l'écart type est donné en
+\paragraph{SMOOTH.} Lisse les cinq courbes par une gaussienne dont l'écart type est donné en
 octaves. Un bord raide sur la fréquence « sonne » dans le temps (comme un filtre raide) ; le
 lissage l'adoucit. Avec \ctl{SYNC}, il raccorde les marches de l'escalier par des glissements
 (figure~\ref{fig:smooth}).
@@ -231,6 +239,8 @@ Réglage & Plage & Défaut & Rôle \\
 \ctl{WIDTH} & 0 -- 200\,\% & 100\,\% & largeur stéréo du délai : 0 mono, 200 côté doublé \\
 \ctl{PING-PONG} & off, on & off & entrée sommée en mono, échos tour à tour à gauche (le premier)
   et à droite \\
+\ctl{PAN CURVE} & off, on & off & emploie la courbe \ctl{PAN} ; coupé : délai au centre, ou
+  ping-pong classique \\
 \bottomrule
 \end{tabularx}
 
@@ -277,6 +287,9 @@ Courbe & Du bas au haut & Sens \\
 \ctl{FEEDBACK} & 0 -- 95\,\% & part d'un écho qui revient dans le suivant \\
 \ctl{LEVEL} & silence, puis $-60$ -- $+6$\dB & niveau du premier écho (0\dB{} aux 10/11 de la
   hauteur) \\
+\ctl{DIFFUSION} & 0 -- 100\,\% & part de l'énergie de chaque écho qui devient diffuse, de plus en
+  plus à chaque écho \\
+\ctl{PAN} & L~100 -- C -- R~100 & place des échos de chaque fréquence (au milieu : centre) \\
 \bottomrule
 \end{tabularx}
 
@@ -285,6 +298,38 @@ Le niveau est appliqué hors de la boucle : l'écho $n$ vaut $a\,g^n$, et le dé
 stable (retour au plus 95\,\%). Il est à \emph{phase minimale}, comme un égaliseur analogique :
 un bord raide de \ctl{LEVEL} ne fait jamais entendre d'écho avant son heure (pas de
 pré-écho), il retarde seulement un peu les fréquences voisines.
+
+\paragraph{DIFFUSION.} Avec la diffusion $d$, l'écho $n$ ne garde net que la part $(1-d)^{n+1}$ de
+son énergie ; le reste devient un bruit qui suit l'écho et s'étale d'autant plus que le temps passe
+(sur environ $\tfrac12\,d\sqrt{\tau\,t}$ à l'instant $t$). L'énergie totale de chaque fréquence ne
+change pas : la diffusion ne rallonge ni n'abrège le délai, elle en change le grain. Le bruit est
+différent à gauche et à droite : la partie diffuse est large. À 30\,\%, les premiers échos restent
+nets et les suivants se dissolvent ; à 100\,\%, plus aucun écho n'est net et le délai devient une
+réverbération dont la couleur et la durée suivent les courbes (FEEDBACK et DELAY font le temps de
+réverbération de chaque fréquence). Le bruit est tiré une fois pour toutes : la même courbe donne
+toujours le même son.
+
+\paragraph{PAN.} La courbe n'est entendue que si \ctl{PAN CURVE} est allumé (section~3) ; coupé,
+le délai est au centre, ou, avec \ctl{PING-PONG}, c'est le ping-pong classique. Sans
+\ctl{PING-PONG}, \ctl{PAN} est une balance à puissance constante, réglée fréquence par fréquence :
+à gauche, le canal droit du délai se tait et le gauche monte de 3\dB{} (à L~50 : $+2{,}3$ et
+$-5{,}3$\dB). C'est une balance : sur une source stéréo, à L~100, les échos de l'entrée droite
+disparaissent. Il est à phase minimale, comme \ctl{LEVEL} : une courbe raide ne fait pas de
+pré-écho. Avec \ctl{PING-PONG}, le pan est inversé d'un écho à l'autre : les échos pairs sont à la
+place donnée par la courbe, les impairs à la place opposée. À L~100, c'est le ping-pong classique
+(le premier écho à gauche) ; à R~100, il part à droite ; à L~50, il est resserré ; au centre, il n'y
+a plus de ping-pong. La courbe donne donc la largeur du ping-pong selon la fréquence : graves au
+centre et ping-pong dans les aigus, par exemple (\textsf{Ping-pong highs}). \ctl{PAN} agit avant
+\ctl{WIDTH}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{schiller_washed.png}
+\caption{\textsf{Clean bass, washed highs} : la courbe DIFFUSION à 0 sous 200\,Hz, à 80\,\%
+au-dessus de 1\,kHz. Sur la carte des échos, les graves gardent des échos nets, les aigus se
+fondent en un voile dès le premier écho.}
+\label{fig:diffusion}
+\end{figure}
 
 \begin{figure}[htbp]
 \centering
@@ -319,12 +364,25 @@ même retard partout, le retour monte avec la fréquence et les aigus durent.}
   dans l'aigu ; graves à $-6$\dB{} ; \ctl{SMOOTH} 0,3 octave.
 \item \textsf{Send (100\,\% wet)} : les courbes par défaut, délai seul, \ctl{LOW CUT} à 60\,Hz :
   pour une piste de départ d'effet.
+\item \textsf{Spectral reverb} : diffusion 100\,\%, 120\,ms dans le grave à 70\,ms dans
+  l'aigu, retour 85 à 80\,\%, \ctl{LOW CUT} à 80\,Hz : une réverbération dont les aigus
+  s'éteignent un peu plus tôt.
+\item \textsf{Dissolving echoes} : 375\,ms, retour 60\,\%, diffusion 35\,\% : les premiers
+  échos nets, les suivants se dissolvent.
+\item \textsf{Clean bass, washed highs} : 300\,ms, retour 55\,\% ; diffusion nulle sous
+  200\,Hz, 80\,\% au-dessus de 1\,kHz (figure~\ref{fig:diffusion}).
+\item \textsf{Spread spectrum} : 500\,ms dans le grave à 250\,ms dans l'aigu, \ctl{PAN CURVE},
+  graves à gauche (L~60), aigus à droite (R~60).
+\item \textsf{Ping-pong haze} : \ctl{PING-PONG}, 300\,ms, retour 65\,\%, diffusion de 15\,\%
+  dans le grave à 50\,\% dans l'aigu.
+\item \textsf{Ping-pong highs} : \ctl{PING-PONG} et \ctl{PAN CURVE}, 375\,ms, retour 55\,\% ;
+  graves au centre jusqu'à 200\,Hz, ping-pong complet au-dessus de 1\,kHz.
 \end{itemize}
 Ils sont posés d'après des rendus d'essai et le sens des courbes, pas encore réglés à l'oreille
 sur de la musique : prenez-les comme points de départ.
 
 \subsection{Vos préréglages}
-Dans la liste, \textsf{Save current settings\ldots} enregistre les réglages et les trois courbes
+Dans la liste, \textsf{Save current settings\ldots} enregistre les réglages et les cinq courbes
 sous un nom (\textsf{Entrée} pour valider, \textsf{Échap} pour annuler) ; la croix d'une ligne le
 supprime. Ils sont communs à toutes les instances et à tous les projets de l'ordinateur, dans le
 dossier \texttt{presets} à côté de \texttt{spectrolite.conf} (section~\ref{sec:fichiers}), un
@@ -362,9 +420,9 @@ fichier texte \texttt{.preset} par préréglage. Le contournement n'en fait pas 
 \end{tikzpicture}}
 \end{center}
 
-La même réponse sert aux deux canaux (gauche vers gauche, droite vers droite) ; avec
-\ctl{PING-PONG}, l'entrée est sommée en mono et la réponse partagée entre les échos pairs (à
-gauche) et impairs (à droite). La convolution est partitionnée (FFT par blocs), avec une latence
+Sans diffusion ni pan, la même réponse sert aux deux canaux (gauche vers gauche, droite vers
+droite) ; sinon chaque canal a la sienne. Avec \ctl{PING-PONG}, l'entrée est sommée en mono et la
+réponse partagée entre les échos pairs (à gauche) et impairs (à droite). La convolution est partitionnée (FFT par blocs), avec une latence
 de 256 échantillons ; la réponse est calculée 5\,ms en avance, pour que les bandes à retard nul
 gardent leur niveau. La latence, 256 échantillons plus 5\,ms, est déclarée au logiciel de
 musique, qui la compense ; le son sec est retardé d'autant pour rester aligné.
@@ -387,10 +445,18 @@ en pente donne des chirps. Étapes :
   $L - F$ ($F = \min(L/4, 4\,\text{s})$) s'éteignent jusqu'à $-80$\dB{} en $L$ (somme exacte de la
   série, continue en fréquence : rien ne se replie) ;
 \item $H$ est calculée sur une grille de FFT assez longue pour que ce qui se replie reste sous
-  $-90$\dB, puis ramenée dans le temps par FFT inverse, avec un fondu de 10\,ms à la fin.
+  $-90$\dB, puis ramenée dans le temps par FFT inverse, avec un fondu de 10\,ms à la fin ;
+\item avec \ctl{PAN CURVE}, chaque canal reçoit $H$ multipliée par son gain, un filtre à phase
+  minimale (cepstre réel) ; avec \ctl{PING-PONG}, un gain par canal pour les échos pairs (placés en
+  $p$), un autre pour les impairs (placés en $-p$) ;
+\item avec \ctl{DIFFUSION}, $H$ ne garde que la part nette de chaque écho (le retour $g$ et le
+  niveau multipliés par $\sqrt{1-d}$) ; le reste de l'énergie, $a^2 g^{2n}\,(1 - (1-d)^{n+1})$, est
+  déposé aux instants des échos sur une grille de trames de 21\,ms, étalé par deux réservoirs qui
+  conservent l'énergie, puis rendu en trames de bruit à phase aléatoire (fenêtre de Hann,
+  recouvrement de 75\,\%), différentes à gauche et à droite, et ajouté à la réponse.
 \end{enumerate}
 La réponse est calculée dans un fil à part, jamais dans le fil audio : 15\,ms pour une réponse de
-6\,s, 150 à 200\,ms pour 30\,s. La nouvelle réponse entre par un fondu ; pendant qu'on glisse un
+6\,s, 150 à 200\,ms pour 30\,s (environ 0,1\,s de plus avec la diffusion et le pan). La nouvelle réponse entre par un fondu ; pendant qu'on glisse un
 point, le son suit donc avec ce délai.
 
 % ==============================================================================================
@@ -407,6 +473,9 @@ point, le son suit donc avec ce délai.
   morceau ; \ctl{GRID} off donne des glissements continus calés sur le temps.
 \item \textbf{Dispersion} : \ctl{RANGE} sous 50\,ms, \ctl{FEEDBACK} à 0, \ctl{DRY} éteint, et
   surveillez la crête de sortie.
+\item \textbf{Réverbération} : \ctl{DIFFUSION} à 100\,\%, retards courts (50 à 150\,ms) et
+  retour de 80 à 90\,\% ; \ctl{FEEDBACK} plus bas dans l'aigu pour une réverbération plus
+  sombre. Une diffusion qui monte avec la fréquence garde un grave net sous des aigus lavés.
 \item \textbf{Longues traînes} : un retour proche de 95\,\% sur un long retard fait une réponse de
   plus de 30\,s : elle est coupée et s'éteint sur ses dernières secondes (\ctl{RESPONSE}).
 \end{itemize}
@@ -414,7 +483,7 @@ point, le son suit donc avec ce délai.
 % ==============================================================================================
 \section{Fichiers, projets et compatibilité}\label{sec:fichiers}
 \begin{itemize}
-\item Le projet de votre logiciel de musique garde les réglages, les trois courbes et le jeu A/B
+\item Le projet de votre logiciel de musique garde les réglages, les cinq courbes et le jeu A/B
   inactif.
 \item Préférence de l'ordinateur (thème), dans le fichier
   \begin{itemize}

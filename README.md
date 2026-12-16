@@ -2,10 +2,11 @@
 
 # Spectrolite Delay
 
-A **spectral delay** for VST3, CLAP and LV2: the **time**, the **feedback** and the **level** of the
-echoes are three curves drawn over the frequency. The highs can come back before the lows (a
-"rain"), the lows before the highs (a "rise"), each band on its own subdivision of the tempo; only
-the lows can repeat, or only the highs last. With short times the delay no longer echoes but
+A **spectral delay** for VST3, CLAP and LV2: the **time**, the **feedback**, the **level**, the
+**diffusion** and the **pan** of the echoes are five curves drawn over the frequency. The highs can
+come back before the lows (a "rain"), the lows before the highs (a "rise"), each band on its own
+subdivision of the tempo; only the lows can repeat, or only the highs last; the lows can keep clean
+echoes while the highs dissolve into a reverb. With short times the delay no longer echoes but
 **disperses** the sound: the "zap" of a kick, a laser shot.
 
 ![Spectrolite Delay, Schiller theme, Rain down preset](doc/captures/schiller_rain.png)
@@ -15,9 +16,16 @@ the lows can repeat, or only the highs last. With short times the delay no longe
 
 ## Features
 
-- **Three curves** over 20 Hz - 20 kHz (log scale), up to 32 points each with a tension per segment:
-  **DELAY** (first echo of each frequency), **FEEDBACK** (0-95 %), **LEVEL** (-60 to +6 dB, or silent).
+- **Five curves** over 20 Hz - 20 kHz (log scale), up to 32 points each with a tension per segment:
+  **DELAY** (first echo of each frequency), **FEEDBACK** (0-95 %), **LEVEL** (-60 to +6 dB, or silent),
+  **DIFFUSION** (0-100 %), **PAN** (L 100 - R 100).
   Echo *n* of frequency *f* comes at (*n* + 1) τ(*f*), at the level *a*(*f*) *g*(*f*)ⁿ.
+- **Diffusion**: echo *n* keeps the part (1 − *d*)ⁿ⁺¹ of its energy clean, the rest turns into a
+  wash of noise that follows it, decorrelated between left and right, energy kept: from clean echoes
+  that dissolve to a full spectral reverb whose colour and length follow the curves.
+- **Pan** (with **Pan curve** on): a constant-power balance set frequency by frequency (minimum
+  phase, no pre-echo); with ping-pong, mirrored from one echo to the next, so the curve sets the
+  width of the ping-pong over the frequency (lows in the centre, a ping-pong in the highs).
 - **Exact**: the delay is computed as one impulse response (closed-form sum of the echoes,
   minimum-phase level, no wrap-around) and played by partitioned convolution: what you draw is
   what you hear, without filter banks or sweeping artefacts. Sloping curves make chirps.
@@ -29,11 +37,14 @@ the lows can repeat, or only the highs last. With short times the delay no longe
 - **Mix**: **Dry**, **Delay** and **Output** faders; Dry and Delay linked as one equal-power mix
   (the automated parameter) or set separately.
 - **Interface**: curve editor with the curve heard (dashed) and the values at the frequency under
-  the mouse, a **map of the echoes** (time against frequency), length of the response, meters;
+  the mouse, a **map of the echoes** (time against frequency, the diffuse part as a haze), length of
+  the response, meters;
   factory and user presets (curves included), **A/B** comparison, **RANDOM**, dark (Schiller) and
   light (Frost) themes, tooltips everywhere, keyboard entry of values, resizable window.
 
 ![Frost theme, Tempo bands preset, level curve](doc/captures/frost_bands.png)
+
+![Clean bass, washed highs preset: diffusion curve, clean echoes in the lows, a haze in the highs](doc/captures/schiller_washed.png)
 
 ## Formats
 
@@ -77,11 +88,13 @@ for m in manual manuel; do pdflatex $m.tex && pdflatex $m.tex && pdflatex $m.tex
 
 ## Tests
 
-`tests/test_ir.cpp` (155 checks), built twice (strict, and with the plugin's `-O3 -ffast-math`):
+`tests/test_ir.cpp` (220 checks), built twice (strict, and with the plugin's `-O3 -ffast-math`):
 pure delay, echoes *a gⁿ*, group delay measured against the curve, Sync, minimum phase of the
-level, cut at 30 s without wrap-around, pre-delay, ping-pong, look-ahead, convolver. Also
+level, cut at 30 s without wrap-around, pre-delay, ping-pong, look-ahead, diffusion (energy of
+each octave kept, left and right unrelated, the same every time), pan (balance law, no pre-echo,
+mirrored ping-pong), convolver. Also
 `tests/test_prefs.cpp` and `tests/test_user_presets.cpp`; an end-to-end check plays the CLAP plugin
-in a minimal host and compares its output to the computed response (`tools/clap_check.cpp`, 12
+in a minimal host and compares its output to the computed response (`tools/clap_check.cpp`, 16
 cases). Steinberg's VST3 validator passes 47/47 on the Linux and Windows builds.
 
 ## Licence

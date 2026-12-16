@@ -117,6 +117,15 @@ static void testCurves()
     check(b.fromString("level=0:0.2:0 1:0.4:0") && b.c[kCurveDelay] == DelayCurves().c[kCurveDelay]
               && b.c[kCurveLevel].y[1] == 0.4f, "curve left out at its default");
     check(!b.fromString("delay=bad") && b == DelayCurves(), "invalid curves: defaults");
+    // the curves of the first version (no diffusion, no pan): diffusion 0, pan centre
+    check(b.fromString("delay=0:0.6:0 1:0.1:0|feedback=0:0.5:0 1:0.5:0|level=0:0.9:0 1:0.9:0")
+              && b.c[kCurveDiffusion] == Curve(0.0f) && b.c[kCurvePan] == Curve(0.5f),
+          "first version: diffusion 0, pan centre");
+    a.c[kCurveDiffusion] = line(0.0f, 0.7f);
+    a.c[kCurvePan] = line(0.2f, 0.9f);
+    check(b.fromString(a.toString().c_str()) && a == b, "diffusion and pan read back");
+    near(panOf(0.5), 0.0, 0.0, "pan centre at y = 0.5");
+    near(panOf(0.0), -1.0, 0.0, "pan left at y = 0");
 }
 
 static void testPureDelay()
@@ -369,6 +378,187 @@ static void testConvolver()
     near(dL[lat], 1.0, 0.0, "convolver: dry delayed by the latency");
 }
 
+// energy of h between lo and hi Hz (power spectrum on the next power of two, / its size: Parseval)
+static double bandEnergy(const std::vector<float>& h, const double lo, const double hi, const double fs)
+{
+    Fft fft(nextPowerOf2(static_cast<double>(h.size())));
+    std::fill(fft.buf, fft.buf + fft.n, 0.0f);
+    std::copy(h.begin(), h.end(), fft.buf);
+    fft.forward();
+    double e = 0.0;
+    for (int k = 1; k < fft.n / 2; ++k)
+    {
+        const double f = k * fs / fft.n;
+        if (f >= lo && f < hi)
+            e += static_cast<double>(fft.buf[2 * k]) * fft.buf[2 * k] + static_cast<double>(fft.buf[2 * k + 1]) * fft.buf[2 * k + 1];
+    }
+    return e / fft.n;
+}
+
+static double correlation(const std::vector<float>& a, const std::vector<float>& b)
+{
+    double ab = 0.0, aa = 0.0, bb = 0.0;
+    for (size_t i = 0; i < std::min(a.size(), b.size()); ++i)
+    {
+        ab += static_cast<double>(a[i]) * b[i];
+        aa += static_cast<double>(a[i]) * a[i];
+        bb += static_cast<double>(b[i]) * b[i];
+    }
+    return ab / std::sqrt(aa * bb + 1e-300);
+}
+
+static void testDiffusion()
+{
+    // Rain down (600 ms in the lows to 100 ms in the highs, feedback 50 %)
+    Settings s = basic(0.0, 0.5);
+    s.curves.c[kCurveDelay] = line(0.6f, 0.1f);
+    const Response clean = build(s);
+    check(clean.h2.empty(), "diffusion 0: one response");
+    s.curves.c[kCurveDiffusion] = flat(0.0f);
+    s.curves.c[kCurvePan] = flat(0.5f);
+    const Response same = build(s);
+    check(same.h2.empty() && same.h == clean.h, "diffusion 0 and pan centre written out: the same response");
+    for (const float d : { 0.3f, 1.0f })
+    {
+        s.curves.c[kCurveDiffusion] = flat(d);
+        const Response r = build(s);
+        check(r.h2.size() == r.h.size() && finite(r.h) && finite(r.h2), "diffusion: two finite responses");
+        // the energy of each octave kept (within the spread of the noise)
+        double worst = 0.0;
+        for (double lo = 62.5; lo < 16000.0; lo *= 2.0)
+        {
+            const double e0 = bandEnergy(clean.h, lo, 2.0 * lo, s.fs);
+            for (const std::vector<float>* h : { &r.h, &r.h2 })
+                worst = std::max(worst, std::fabs(10.0 * std::log10(bandEnergy(*h, lo, 2.0 * lo, s.fs) / e0)));
+        }
+        check(worst < 1.0, d < 1.0f ? "diffusion 0.3: energy of each octave kept (1 dB)"
+                                     : "diffusion 1: energy of each octave kept (1 dB)", worst, 1.0);
+        // nothing more before the first echo (100 ms in the highs) than the chirp of the clean
+        // response spreads there (-42 dB): the tail starts at the echoes
+        const size_t first = static_cast<size_t>(0.08 * s.fs);
+        const double before = energy(r.h, 0, first) / energy(r.h, 0, r.h.size());
+        const double before0 = energy(clean.h, 0, first) / energy(clean.h, 0, clean.h.size());
+        check(before <= before0, "diffusion: nothing more before the first echo", before, before0);
+        if (d == 1.0f)
+        {
+            const double c = correlation(r.h, r.h2);
+            check(std::fabs(c) < 0.05, "diffusion 1: left and right noises unrelated", c, 0.0);
+        }
+        const Response again = build(s);
+        check(again.h == r.h && again.h2 == r.h2, "diffusion: the same response every time");
+    }
+    // diffusion 0.3 on a pure delay of 100 ms, feedback 50 %: echo n keeps sqrt(0.7^(n+1)) of its
+    // amplitude as a clean echo
+    Settings p = basic(0.0, 0.5);
+    p.rangeMs = 800.0;
+    p.curves.c[kCurveDelay] = flat(0.125f);
+    p.curves.c[kCurveDiffusion] = flat(0.3f);
+    const Response pr = build(p);
+    for (int n = 0; n < 3; ++n)
+    {
+        // the clean echo is one sample; the noise around it is far smaller
+        const size_t at = static_cast<size_t>((n + 1) * 4800);
+        const double want = std::pow(0.5, n) * std::pow(0.7, 0.5 * (n + 1));
+        near(pr.h[at], want, 0.02 * want + 2e-3, "diffusion 0.3: clean part of echo n");
+    }
+    // a response cut short (2 s, feedback 95 %, diffusion 1): faded, finite
+    Settings c = basic(0.0, 0.95);
+    c.rangeMs = 2000.0;
+    c.curves.c[kCurveDelay] = flat(1.0f);
+    c.curves.c[kCurveDiffusion] = flat(1.0f);
+    const Response cr = build(c);
+    const size_t n = cr.h.size();
+    check(cr.len.fadeStart > 0.0 && finite(cr.h) && finite(cr.h2), "diffusion cut short: faded, finite");
+    const double end = energy(cr.h, n - static_cast<size_t>(0.5 * c.fs), n) / energy(cr.h, 0, n);
+    check(end < 1e-7, "diffusion cut short: silent at the end", end, 1e-7);
+}
+
+static void testPan()
+{
+    // a pure delay of 100 ms, feedback 50 %
+    Settings s = basic(0.0, 0.5);
+    s.rangeMs = 800.0;
+    s.curves.c[kCurveDelay] = flat(0.125f);
+    const Response centre = build(s);
+    // a pan curve not used: nothing changes
+    s.curves.c[kCurvePan] = flat(0.0f);
+    const Response unused = build(s);
+    check(unused.h2.empty() && unused.h == centre.h, "pan curve off: the curve ignored");
+    // hard left (flat): the left side x sqrt2, the right one silent
+    s.panCurve = true;
+    const Response left = build(s);
+    double worst = 0.0, rightPeak = 0.0;
+    for (size_t i = 0; i < centre.h.size(); ++i)
+    {
+        worst = std::max(worst, std::fabs(left.h[i] - M_SQRT2 * centre.h[i]));
+        rightPeak = std::max(rightPeak, static_cast<double>(std::fabs(left.h2[i])));
+    }
+    check(worst < 1e-5 && rightPeak < 1e-6, "pan hard left: left x sqrt2, right silent", worst, rightPeak);
+    // a curve from left (20 Hz) to right (20 kHz): the balance at each frequency, 0.2 dB
+    s.curves.c[kCurvePan] = line(0.0f, 1.0f);
+    const Response r = build(s);
+    check(finite(r.h) && finite(r.h2), "pan curve: finite");
+    worst = 0.0;
+    for (const double f : { 60.0, 250.0, 1000.0, 4000.0 })
+    {
+        const double p = 2.0 * uOfFreq(f) - 1.0, th = 0.25 * M_PI * (1.0 + p);
+        const double e0 = bandEnergy(centre.h, f / 1.1, f * 1.1, s.fs);
+        worst = std::max(worst, std::fabs(10.0 * std::log10(bandEnergy(r.h, f / 1.1, f * 1.1, s.fs) / e0)
+                                          - 20.0 * std::log10(M_SQRT2 * std::cos(th))));
+        worst = std::max(worst, std::fabs(10.0 * std::log10(bandEnergy(r.h2, f / 1.1, f * 1.1, s.fs) / e0)
+                                          - 20.0 * std::log10(M_SQRT2 * std::sin(th))));
+    }
+    check(worst < 0.2, "pan curve: balance law at 60 Hz to 4 kHz (0.2 dB)", worst, 0.2);
+    // minimum phase: nothing before the first echo
+    const double before = energy(r.h2, 0, 4700) / energy(r.h2, 0, r.h2.size());
+    check(before < 1e-6, "pan curve: no pre-echo", before, 1e-6);
+    // ping-pong: the pan mirrored, the even echoes at p, the odd ones at -p
+    s.pingPong = true;
+    s.panCurve = false;
+    const Response classic = build(s);
+    s.panCurve = true;
+    s.curves.c[kCurvePan] = flat(0.0f);
+    const Response hardLeft = build(s);
+    check(hardLeft.h == classic.h && hardLeft.h2 == classic.h2, "ping-pong, pan curve at L 100: the classic one");
+    struct PP { float y; double evenL, evenR; const char* left; const char* right; };
+    const double c = M_SQRT1_2, c8 = std::cos(M_PI / 8.0), s8 = std::sin(M_PI / 8.0);
+    const PP cases[] = { { 0.5f, c, c, "ping-pong pan centre: left side of echo n", "ping-pong pan centre: right side of echo n" },
+                         { 1.0f, 0.0, 1.0, "ping-pong pan R 100: left side of echo n", "ping-pong pan R 100: right side of echo n" },
+                         { 0.25f, c8, s8, "ping-pong pan L 50: left side of echo n", "ping-pong pan L 50: right side of echo n" } };
+    for (const PP& k : cases)
+    {
+        s.curves.c[kCurvePan] = flat(k.y);
+        const Response pp = build(s);
+        for (int n = 0; n < 6; ++n)
+        {
+            const size_t at = static_cast<size_t>((n + 1) * 4800);
+            const double a = std::pow(0.5, n);
+            // the odd echoes mirrored: left and right swapped
+            near(pp.h[at], a * (n % 2 == 0 ? k.evenL : k.evenR), 1e-4, k.left);
+            near(pp.h2[at], a * (n % 2 == 0 ? k.evenR : k.evenL), 1e-4, k.right);
+        }
+    }
+    // a curve: ping-pong in the highs only (centre at 20 Hz, L 100 at 20 kHz); at 4 kHz (p = -0.6),
+    // the even echoes left, the odd ones right, as the law
+    s.curves.c[kCurvePan] = line(0.5f, 0.0f);
+    const Response ramp = build(s);
+    check(finite(ramp.h) && finite(ramp.h2), "ping-pong pan curve: finite");
+    const double p = -1.0 * uOfFreq(4000.0), th = 0.25 * M_PI * (1.0 + p);
+    std::vector<float> even[2], odd[2];
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const std::vector<float>& h = ch == 0 ? ramp.h : ramp.h2;
+        even[ch].assign(h.begin() + 4000, h.begin() + 6800);   // echo 0 at 100 ms (4800)
+        odd[ch].assign(h.begin() + 8800, h.begin() + 11600);   // echo 1 at 200 ms (9600)
+    }
+    const double e0 = bandEnergy(even[0], 3600.0, 4400.0, s.fs) + bandEnergy(even[1], 3600.0, 4400.0, s.fs);
+    const double o0 = bandEnergy(odd[0], 3600.0, 4400.0, s.fs) + bandEnergy(odd[1], 3600.0, 4400.0, s.fs);
+    near(10.0 * std::log10(bandEnergy(even[0], 3600.0, 4400.0, s.fs) / e0), 20.0 * std::log10(std::cos(th)), 0.3,
+         "ping-pong pan curve: even echo, left share at 4 kHz (dB)");
+    near(10.0 * std::log10(bandEnergy(odd[1], 3600.0, 4400.0, s.fs) / o0), 20.0 * std::log10(std::cos(th)), 0.3,
+         "ping-pong pan curve: odd echo, right share at 4 kHz (dB)");
+}
+
 static void bench()
 {
     struct Case { const char* name; Settings s; };
@@ -408,6 +598,8 @@ int main(int argc, char** argv)
     testPingPong();
     testZeroDelayBand();
     testSilence();
+    testDiffusion();
+    testPan();
     testConvolver();
     if (argc > 1 && std::strcmp(argv[1], "--bench") == 0)
         bench();

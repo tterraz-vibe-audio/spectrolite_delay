@@ -1,7 +1,8 @@
 # Spectrolite Delay
 
-Délai spectral (délai, retour et niveau dessinés selon la fréquence), VST3/CLAP Windows et Linux,
-LV2 Linux, GPL 3. Étude et décisions : `../ETUDE_DELAY_SPECTRAL.md` (S-D1 à S-D7, hors du dépôt).
+Délai spectral (délai, retour, niveau, diffusion et pan dessinés selon la fréquence), VST3/CLAP Windows
+et Linux, LV2 Linux, GPL 3. Étude et décisions : `../ETUDE_DELAY_SPECTRAL.md` (S-D1 à S-D12, hors du dépôt ;
+V2 au § 10).
 
 ## État
 
@@ -41,8 +42,27 @@ LV2 Linux, GPL 3. Étude et décisions : `../ETUDE_DELAY_SPECTRAL.md` (S-D1 à S
   `build.sh` en dernier : `bin/Spectrolite-Delay-0.1.0-setup.exe` (**compiler les manuels avant**). Essayé sous Wine
   (préfixe neuf `build/wine_inst010`) : `/S` installe VST3, CLAP, manuels identiques à `bin/` et `doc/`, 2 raccourcis,
   `DisplayVersion` 0.1.0 dans `system.reg` ; `uninstall.exe /S` retire tout. Logo non employé (comme les autres).
-- Reste : écoute et essai dans un hôte, préréglages à l'oreille, installateur sur un vrai Windows, numéro 1.0.0, release
-  (dépôt public : accord).
+- **V2 : diffusion et pan** (2026-12-16 ; S-D8 à S-D12 comme recommandé ; `DelayIR.hpp`, en tête) : courbes
+  DIFFUSION (0-100 %, défaut 0) et PAN (L 100-R 100, défaut centre), clés `diffusion`, `pan` de l'état `curves`
+  (absentes : défauts). Diffusion : l'écho n garde net (1 − d)ⁿ⁺¹ de son énergie (√(1 − d) sur g et sur le niveau),
+  le reste déposé aux instants des échos sur des trames de 21 ms, étalé par deux réservoirs qui gardent l'énergie
+  (σ = ½ d √(τ t)), rendu en trames de bruit à phase aléatoire (graines fixes : même son à chaque fois), différent à
+  gauche et à droite ; longueur + 6σ. Pan : balance à puissance constante (√2 cos, sin), filtre à phase minimale
+  calculé sur 32 768 points et interpolé. **Bouton PAN CURVE** (paramètre `pancurve`, coupé par défaut, demande de
+  l'utilisateur) : coupé, la courbe est ignorée (centre ; ping-pong classique). **Ping-pong en miroir** (idée de
+  l'utilisateur) : échos pairs en p, impairs en −p ; courbe à L 100 = ping-pong classique (identique au bit), au
+  centre = pas de ping-pong : la courbe donne la largeur du ping-pong selon la fréquence (préréglage Ping-pong
+  highs). Ma première règle (pairs à −1 + max(p, 0), impairs à 1 + min(p, 0)) remplacée.
+  **Diffusion 0 et pan centre : identique au bit** à avant (8 réponses et 3 rendus comparés à l'outil d'avant).
+  Énergie par octave à ±0,4 dB de d = 0 (Rain down, d = 0,3 et 1), corrélation G/D 0 à d = 1 ; construction
+  +70 ms (diffusion), +130 ms (pan) à 30 s, 48 kHz. Interface : sélecteur à cinq onglets, échelles (%, L/C/R),
+  lecture sous la souris, voile de la partie diffuse sur la carte des échos, RANDOM (diffusion ≤ 50 %, pan
+  ≤ 50 %). Préréglages Spectral reverb, Dissolving echoes, Clean bass washed highs, Spread spectrum, Ping-pong
+  haze, Ping-pong highs ; rendus `build/ecoute/v2/` (lead et pluck, `02a` sans diffusion pour comparer `02b`,
+  `06a` ping-pong classique pour comparer `06b`). Tests 220, `clap_check` 16 cas (impulsion sur les deux entrées), validateur 47/47 Linux et Windows ; manuels FR/EN
+  (11 pages), README, captures refaits ; installateur refait.
+- Reste : écoute (V2 surtout), essai dans un hôte, préréglages à l'oreille, installateur sur un vrai Windows, numéro
+  1.0.0, release (dépôt public : accord).
 
 ## Fichiers
 
@@ -52,7 +72,7 @@ LV2 Linux, GPL 3. Étude et décisions : `../ETUDE_DELAY_SPECTRAL.md` (S-D1 à S
 | `plugin/DelayIR.hpp` | réponse impulsionnelle calculée à partir des courbes (méthode A de l'étude) ; tout est décrit en tête du fichier |
 | `plugin/Convolver.hpp` | convolution partitionnée de Noise Padifier, inchangée (espace de noms renommé) |
 | `plugin/pffft/` | FFT (BSD), copie de celle de Noise Padifier |
-| `tests/test_ir.cpp` | 122 contrôles (texte des courbes, retard pur, échos a·gⁿ, retard de groupe mesuré, Sync, phase minimale du niveau, coupe à 30 s sans repliement, silence, convolueur) |
+| `tests/test_ir.cpp` | 220 contrôles (texte des courbes, retard pur, échos a·gⁿ, retard de groupe mesuré, Sync, phase minimale du niveau, coupe à 30 s sans repliement, ping-pong, anticipation, diffusion, pan, silence, convolueur) |
 | `tools/render.cpp` | `build/render` : un WAV à travers le délai, ou la réponse seule (`-i`) ; options en tête du fichier |
 | `tools/ecoute.sh`, `tools/boucle.py`, `tools/phrase_pluck.py` | rendus d'écoute dans `build/ecoute/` |
 | `plugin/SpectroliteParams.hpp` | paramètres, états (`ab`, `curves`), préréglages d'usine (paramètres + courbes), `SpectroliteLaw::settings` |
@@ -112,5 +132,5 @@ tempo (crans de 1/16), Long highs, Laser ; `pluck/` : les mêmes sur la phrase d
 - Captures : version autonome Windows `make -j1 -C plugin jack BUILD_DIR_SUFFIX=-demo
   DPF_TARGET_DIR=../build-demo/bin` + variables MinGW de `build.sh` +
   `CXXFLAGS="-DSPECTROLITE_UI_DEMO=-1 -DSPECTROLITE_UI_DEMO_THEME=<0|1> -DSPECTROLITE_UI_DEMO_PRESET=<n>
-  -DSPECTROLITE_UI_DEMO_CURVE=<0|1|2>"`, puis `tools/capture_ui.sh build-demo/bin/spectrolite_delay.exe
+  -DSPECTROLITE_UI_DEMO_CURVE=<0-4>"`, puis `tools/capture_ui.sh build-demo/bin/spectrolite_delay.exe
   build/captures/<nom>.png` (la fenêtre s'ouvre sur l'écran ; la bulle suit la vraie souris).

@@ -27,6 +27,7 @@ enum SpectroliteParam {
     kParamPreDelay,       // pre-delay before all the echoes, free, ms
     kParamPreBeats,       // pre-delay with Sync, beats (rounded to the grid)
     kParamPingPong,       // 1: echoes alternately left and right (input summed to mono)
+    kParamPanCurve,       // 1: the PAN curve is used (0: centre; with ping-pong, the classic one)
     kParamLowCut,         // high-pass on the wet signal, Hz (minimum = off)
     kParamHighCut,        // low-pass on the wet signal, Hz (maximum = off)
     kParamWidth,          // stereo width of the wet signal, %
@@ -58,6 +59,7 @@ static const SpectroliteRange kSpectroliteRanges[kParamCount] = {
     {    0.0f,  1000.0f,     0.0f },   // pre-delay, ms
     {    0.0f,     4.0f,     0.0f },   // pre-delay, beats
     {    0.0f,     1.0f,     0.0f },   // ping-pong
+    {    0.0f,     1.0f,     0.0f },   // pan curve: off
     {   20.0f,  1000.0f,    20.0f },   // low cut, Hz (20 = off)
     { 1000.0f, 20000.0f, 20000.0f },   // high cut, Hz (20000 = off)
     {    0.0f,   200.0f,   100.0f },   // width, %
@@ -99,7 +101,7 @@ static inline int lookAheadSamples(const double fs) { return static_cast<int>(st
 static inline bool isIRParam(const int i)
 {
     return i == kParamRange || i == kParamSync || i == kParamBeats || i == kParamGrid || i == kParamTempo
-        || i == kParamSmooth || i == kParamPingPong;
+        || i == kParamSmooth || i == kParamPingPong || i == kParamPanCurve;
 }
 
 // States saved with the project: the A/B sets (written by the UI, ignored by the DSP) and the curves
@@ -191,6 +193,7 @@ static inline spectrolite::Settings settings(const float* const p, const spectro
     s.maxLength = kMaxLength;
     s.fs = fs;
     s.pingPong = p[kParamPingPong] > 0.5f;
+    s.panCurve = p[kParamPanCurve] > 0.5f;
     s.lookAhead = lookAheadSamples(fs) / fs;
     return s;
 }
@@ -217,7 +220,7 @@ static inline bool operator==(const spectrolite::Settings& a, const spectrolite:
 {
     return a.curves == b.curves && a.rangeMs == b.rangeMs && a.sync == b.sync && a.rangeBeats == b.rangeBeats
         && a.gridBeats == b.gridBeats && a.bpm == b.bpm && a.smooth == b.smooth && a.maxLength == b.maxLength
-        && a.fs == b.fs && a.pingPong == b.pingPong && a.lookAhead == b.lookAhead;
+        && a.fs == b.fs && a.pingPong == b.pingPong && a.panCurve == b.panCurve && a.lookAhead == b.lookAhead;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -274,6 +277,19 @@ static const SpectrolitePreset kSpectrolitePresets[] = {
     makePreset("Long highs", { { kParamSmooth, 0.3f }, { kParamMix, 40 } },
                "delay=0:0.25:0 1:0.25:0|feedback=0:0.2:0 0.566:0.4:0 1:0.9:0|level=0:0.818:0 0.566:0.90909:0 1:0.90909:0"),
     makePreset("Send (100 % wet)", { { kParamLowCut, 60 }, { kParamMix, 100 } }, ""),
+    // V2: diffusion and pan
+    makePreset("Spectral reverb", { { kParamRange, 1000 }, { kParamLowCut, 80 }, { kParamMix, 35 } },
+               "delay=0:0.12:0 1:0.07:0|feedback=0:0.9:0 1:0.84:0|diffusion=0:1:0 1:1:0"),
+    makePreset("Dissolving echoes", { { kParamRange, 1000 }, { kParamMix, 40 } },
+               "delay=0:0.375:0 1:0.375:0|feedback=0:0.6316:0 1:0.6316:0|diffusion=0:0.35:0 1:0.35:0"),
+    makePreset("Clean bass, washed highs", { { kParamRange, 1000 }, { kParamMix, 40 } },
+               "delay=0:0.3:0 1:0.3:0|feedback=0:0.5789:0 1:0.5789:0|diffusion=0:0:0 0.333:0:0 0.566:0.8:0 1:0.8:0"),
+    makePreset("Spread spectrum", { { kParamRange, 1000 }, { kParamPanCurve, 1 }, { kParamMix, 45 } },
+               "delay=0:0.5:0 1:0.25:0|feedback=0:0.5263:0 1:0.5263:0|pan=0:0.2:0 1:0.8:0"),
+    makePreset("Ping-pong haze", { { kParamRange, 1000 }, { kParamPingPong, 1 }, { kParamMix, 40 } },
+               "delay=0:0.3:0 1:0.3:0|feedback=0:0.6842:0 1:0.6842:0|diffusion=0:0.15:0 1:0.5:0"),
+    makePreset("Ping-pong highs", { { kParamRange, 1000 }, { kParamPingPong, 1 }, { kParamPanCurve, 1 }, { kParamMix, 40 } },
+               "delay=0:0.375:0 1:0.375:0|feedback=0:0.5789:0 1:0.5789:0|pan=0:0.5:0 0.333:0.5:0 0.566:0:0 1:0:0"),
 };
 
 static const int kSpectrolitePresetCount = sizeof(kSpectrolitePresets) / sizeof(kSpectrolitePresets[0]);

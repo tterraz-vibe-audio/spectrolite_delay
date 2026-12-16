@@ -1,6 +1,6 @@
 /*
- * Spectrolite Delay - the curves drawn by the user over the frequency: delay, feedback and level
- * of the echoes (DelayCurves).  Taken from the envelopes of Thumpsten (plugin/UserEnvelope.hpp).
+ * Spectrolite Delay - the curves drawn by the user over the frequency: delay, feedback, level,
+ * diffusion and pan of the echoes (DelayCurves).  Taken from the envelopes of Thumpsten (plugin/UserEnvelope.hpp).
  *
  * Copyright (C) 2026 Spectrolite authors
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -14,11 +14,14 @@
  * Meaning of y (DelayIR.hpp):
  *   delay      tau = y x Range (ms, or beats with Sync);
  *   feedback   g = kMaxFeedback y;
- *   level      a = 10^((66 y - 60) / 20): -60 dB to +6 dB, 0 dB at y = 10/11; y = 0: silence.
+ *   level      a = 10^((66 y - 60) / 20): -60 dB to +6 dB, 0 dB at y = 10/11; y = 0: silence;
+ *   diffusion  d = y: 0 clean echoes .. 1 all of them turned into a diffuse tail (reverb);
+ *   pan        p = 2 y - 1: -1 left .. 0 centre (y = 0.5) .. +1 right.
  * Text of a curve: "u:y:t u:y:t ..." (t: tension of the segment that starts at the point; that of
  * the last point is 0), numbers in the classic locale, read back to the bit.
- * DelayCurves (plugin state, presets): "delay=<curve>|feedback=<curve>|level=<curve>"; a curve
- * left out keeps its default.
+ * DelayCurves (plugin state, presets): "delay=<curve>|feedback=<curve>|level=<curve>|diffusion=<curve>
+ * |pan=<curve>"; a curve left out keeps its default (diffusion 0 and pan centre: the response of
+ * the first version, before these two curves).
  */
 #ifndef SPECTROLITE_CURVE_HPP_INCLUDED
 #define SPECTROLITE_CURVE_HPP_INCLUDED
@@ -47,6 +50,8 @@ static inline double levelOf(const double y)
 {
     return y <= 0.0 ? 0.0 : std::pow(10.0, (kLevelRangeDb * std::min(1.0, y) + kLevelFloorDb) / 20.0);
 }
+static inline double diffusionOf(const double y) { return std::min(1.0, std::max(0.0, y)); }
+static inline double panOf(const double y) { return 2.0 * std::min(1.0, std::max(0.0, y)) - 1.0; }
 
 struct Curve
 {
@@ -203,13 +208,14 @@ struct Curve
     }
 };
 
-enum { kCurveDelay = 0, kCurveFeedback, kCurveLevel, kCurveCount };
-static const char* const kCurveKeys[kCurveCount] = { "delay", "feedback", "level" };
-static const float kCurveDefaults[kCurveCount] = { 0.3f, 0.4f, kLevelUnity };
+enum { kCurveDelay = 0, kCurveFeedback, kCurveLevel, kCurveDiffusion, kCurvePan, kCurveCount };
+static const char* const kCurveKeys[kCurveCount] = { "delay", "feedback", "level", "diffusion", "pan" };
+static const float kCurveDefaults[kCurveCount] = { 0.3f, 0.4f, kLevelUnity, 0.0f, 0.5f };
 
 struct DelayCurves
 {
-    Curve c[kCurveCount] = { Curve(kCurveDefaults[0]), Curve(kCurveDefaults[1]), Curve(kCurveDefaults[2]) };
+    Curve c[kCurveCount] = { Curve(kCurveDefaults[0]), Curve(kCurveDefaults[1]), Curve(kCurveDefaults[2]),
+                             Curve(kCurveDefaults[3]), Curve(kCurveDefaults[4]) };
 
     bool operator==(const DelayCurves& o) const
     {

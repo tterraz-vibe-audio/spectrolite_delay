@@ -11,7 +11,8 @@
  * Cases: defaults; curves loaded as a project does (before activation) and saved again; curves
  * and parameters changed while running (rebuilt by the thread of the plugin, crossfaded); Sync on
  * the tempo of the host; Sync on Tempo without host tempo; pre-delay, free and on the tempo;
- * ping-pong (half the impulse, the mono sum: even echoes left, odd ones right).  Prints one line per case; exit 1 on
+ * ping-pong (half the impulse, the mono sum: even echoes left, odd ones right); diffusion and pan
+ * (a response for each side: the impulse on both inputs).  Prints one line per case; exit 1 on
  * a failure.
  *
  * Copyright (C) 2026 Spectrolite authors
@@ -84,6 +85,7 @@ struct Case
     std::string projectCurves;                   // state loaded before activation ("" none)
     std::string runningCurves;                   // state set while running ("" none)
     double hostBpm = 0.0;                        // 0: no tempo from the host
+    bool both = false;                           // the impulse on both inputs (otherwise the left one)
 };
 
 class Host
@@ -179,7 +181,11 @@ public:
             std::fill(l.begin(), l.end(), 0.0f);
             std::fill(r.begin(), r.end(), 0.0f);
             if (k == 0)
+            {
                 l[0] = 1.0f;
+                if (c.both)
+                    r[0] = 1.0f;
+            }
             process(plugin, c, none, l, r, ol, orr, t);
             outL.insert(outL.end(), ol.begin(), ol.end());
             outR.insert(outR.end(), orr.begin(), orr.end());
@@ -189,8 +195,11 @@ public:
         {
             const long j = i - pre + lookAheadSamples(kRate);   // in the response (it starts late)
             const bool in = j >= 0 && j < static_cast<long>(resp.h.size());
-            const double wantL = (in ? wg * (pingPong ? 0.5 * resp.h[j] : resp.h[j]) : 0.0) + (i == 0 ? dg : 0.0);
-            const double wantR = in && pingPong ? wg * 0.5 * resp.h2[j] : 0.0;
+            // the right response (h2, or h when they are the same); ping-pong: the mono sum
+            const double hr = in ? (resp.h2.empty() ? resp.h[j] : resp.h2[j]) : 0.0;
+            const double m = c.both ? 1.0 : 0.5;
+            const double wantL = (in ? wg * (pingPong ? m * resp.h[j] : resp.h[j]) : 0.0) + (i == 0 ? dg : 0.0);
+            const double wantR = (pingPong ? wg * m * hr : c.both ? wg * hr : 0.0) + (i == 0 && c.both ? dg : 0.0);
             err = std::max(err, std::fabs(outL[i + latency] - wantL));
             err = std::max(err, std::fabs(outR[i + latency] - wantR));
         }
@@ -292,6 +301,14 @@ int main(int argc, char** argv)
     cases.push_back({ "ping-pong", { { kParamMix, 100.0f }, { kParamPingPong, 1.0f } }, rain, "", 0.0 });
     cases.push_back({ "ping-pong, pre-delay, changed while running",
                       { { kParamMix, 50.0f }, { kParamPingPong, 1.0f }, { kParamPreDelay, 40.0f } }, "", rain, 0.0 });
+    const std::string washed = rain + "|diffusion=0:0:0 1:1:0";
+    const std::string wide = rain + "|pan=0:0.5:0 0.5:0.2:0 1:0.9:0";
+    cases.push_back({ "diffusion (lows clean, highs washed)", { { kParamMix, 100.0f } }, washed, "", 0.0, true });
+    cases.push_back({ "pan curve, mix 40 %", { { kParamPanCurve, 1.0f } }, wide, "", 0.0, true });
+    cases.push_back({ "pan curve drawn but off", { { kParamMix, 100.0f } }, wide, "", 0.0, true });
+    cases.push_back({ "diffusion and pan changed while running, ping-pong",
+                      { { kParamMix, 100.0f }, { kParamPingPong, 1.0f }, { kParamPanCurve, 1.0f } }, "",
+                      washed + "|pan=0:0.5:0 1:0:0", 0.0, true });
     int failures = 0;
     for (const Case& c : cases)
     {

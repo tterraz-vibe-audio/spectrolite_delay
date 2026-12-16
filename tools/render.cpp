@@ -5,8 +5,9 @@
  *   render [options] in.wav out.wav      the file through the delay (tail included)
  *   render [options] -i out.wav          the impulse response (mono)
  * Options:
- *   -c CURVES     "delay=u:y:t ...|feedback=...|level=..." (Curve.hpp; one argument, quoted;
- *                 curves left out keep their default: delay 0.3, feedback 0.4, level 0 dB)
+ *   -c CURVES     "delay=u:y:t ...|feedback=...|level=...|diffusion=...|pan=..." (Curve.hpp; one
+ *                 argument, quoted; curves left out keep their default: delay 0.3, feedback 0.4,
+ *                 level 0 dB, diffusion 0, pan centre)
  *   -r MS         Range, delay at y = 1 (default 1000)
  *   -b BPM        Sync on, at this tempo (Range then in beats: -B; steps: -g)
  *   -B BEATS      Range with Sync (default 4)
@@ -16,11 +17,13 @@
  *   -m MIX        0 dry .. 1 wet, constant power (default 0.5)
  *   -R RATE       rate of the response with -i (default 48000)
  *   -p MS         pre-delay before all the echoes, whole samples (default 0)
- *   -P            ping-pong: input summed to mono, even echoes left, odd ones right (with -i:
- *                 a stereo file, the even response left and the odd one right)
+ *   -P            ping-pong: input summed to mono, even echoes left, odd ones right
+ *   -N            the pan curve used (otherwise ignored: centre; with -P the classic ping-pong;
+ *                 with -P and the curve: even echoes at the pan, odd ones mirrored)
+ * With -i: a stereo file (left and right responses) when they differ (ping-pong, diffusion, pan).
  *   -a MS         look-ahead: the response later by MS (whole samples), the dry sound too (default 5,
  *                 as the plugin; with -i, the response keeps it)
- * Output: 32-bit float WAV, stereo (mono with -i, without -P), latency removed.  Prints the time to build the
+ * Output: 32-bit float WAV, stereo (with -i: see above), latency removed.  Prints the time to build the
  * response, its length (natural and kept), the peak of the output.
  * Input: WAV PCM 16, 24, 32 bits or float 32, 64 bits, one or two channels.
  *
@@ -148,7 +151,7 @@ static bool writeWav(const char* const path, const std::vector<float>& x, const 
 static void usage()
 {
     std::fprintf(stderr, "usage: render [-c CURVES] [-r MS] [-b BPM] [-B BEATS] [-g BEATS] [-s OCT] [-l S]"
-                         " [-m MIX] [-R RATE] [-p MS] [-P] [-a MS] (in.wav out.wav | -i out.wav)\n");
+                         " [-m MIX] [-R RATE] [-p MS] [-P] [-N] [-a MS] (in.wav out.wav | -i out.wav)\n");
 }
 
 int main(int argc, char** argv)
@@ -160,11 +163,13 @@ int main(int argc, char** argv)
     for (int a = 1; a < argc; ++a)
     {
         const std::string o = argv[a];
-        const bool hasValue = o.size() == 2 && o[0] == '-' && o != "-i" && o != "-P" && a + 1 < argc;
+        const bool hasValue = o.size() == 2 && o[0] == '-' && o != "-i" && o != "-P" && o != "-N" && a + 1 < argc;
         if (o == "-i")
             impulse = true;
         else if (o == "-P")
             s.pingPong = true;
+        else if (o == "-N")
+            s.panCurve = true;
         else if (!hasValue && o[0] == '-')
         {
             usage();
@@ -214,7 +219,7 @@ int main(int argc, char** argv)
     const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("response: built in %.0f ms, natural length %.2f s, kept %.2f s%s\n", dt * 1e3, resp.len.natural,
                 resp.h.size() / s.fs, resp.len.fadeStart >= 0.0 ? " (faded out)" : "");
-    if (impulse && s.pingPong)
+    if (impulse && !resp.h2.empty())
     {
         std::vector<float> st(2 * resp.h.size());
         for (size_t i = 0; i < resp.h.size(); ++i)
@@ -232,7 +237,7 @@ int main(int argc, char** argv)
     Engine eng;
     const int n = static_cast<int>(resp.h.size());
     eng.configure(&setups, n);
-    const float* h[2][2] = { { resp.h.data(), nullptr }, { nullptr, (s.pingPong ? resp.h2 : resp.h).data() } };
+    const float* h[2][2] = { { resp.h.data(), nullptr }, { nullptr, (resp.h2.empty() ? resp.h : resp.h2).data() } };
     eng.setNow(new IRSet(setups, h, n));
     const int lat = eng.latency() + ahead;   // the dry sound delayed by the look-ahead too
     const int pre = static_cast<int>(std::lround(preMs * 1e-3 * s.fs));
