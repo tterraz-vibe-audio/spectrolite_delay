@@ -110,10 +110,10 @@ comme effet (\emph{Fx|Delay}), en stéréo.
 % ==============================================================================================
 \section{L'interface}
 
-La fenêtre (figure de couverture) se redimensionne en gardant ses proportions. Elle a quatre
+La fenêtre (figure de couverture) se redimensionne en gardant ses proportions. Elle a cinq
 sections numérotées : \ctl{1 CURVES}, les courbes ; \ctl{2 TIME}, l'échelle des retards ;
-\ctl{3 TONE \& WIDTH}, le timbre et la stéréo du délai ; \ctl{4 MIX}, le mélange, la sortie et les
-vu-mètres. En bas à gauche, la carte des échos (\ctl{ECHOES}) et la longueur de la réponse
+\ctl{3 TONE \& WIDTH}, le timbre et la stéréo du délai ; \ctl{4 DUCKING}, le délai baissé pendant
+que l'on joue ; \ctl{5 MIX}, le mélange, la sortie et les vu-mètres. En bas à gauche, la carte des échos (\ctl{ECHOES}) et la longueur de la réponse
 (\ctl{RESPONSE}). Chaque commande a une bulle d'aide (en anglais).
 
 \subsection{En-tête}
@@ -126,7 +126,7 @@ vu-mètres. En bas à gauche, la carte des échos (\ctl{ECHOES}) et la longueur 
 \item \ctl{SCHILLER | FROST} : thème sombre (les reflets de la labradorite) ou clair, gardé pour
   toutes les instances.
 \item \ctl{RANDOM} : tire au hasard les cinq courbes et tous les réglages sauf \ctl{TEMPO},
-  \ctl{OUTPUT}, la chaîne de \ctl{MIX} et le contournement. Pour revenir en arrière, copiez d'abord vers l'autre jeu
+  \ctl{OUTPUT}, la chaîne de \ctl{MIX}, le ducking et le contournement. Pour revenir en arrière, copiez d'abord vers l'autre jeu
   (\ctl{A>B}).
 \item \ctl{ACTIVE} / \ctl{BYPASSED} : contourne l'effet (fondu de 10\,ms, sans clic ; le signal
   garde la latence, section~\ref{sec:fichiers}).
@@ -244,7 +244,31 @@ Réglage & Plage & Défaut & Rôle \\
 \bottomrule
 \end{tabularx}
 
-\subsection{4 MIX : le mélange et la sortie}
+\subsection{4 DUCKING : baisser le délai pendant que l'on joue}
+Le délai baisse tant que le son sec dépasse un seuil, puis remonte dans les silences : les échos
+ne couvrent pas la phrase et se font entendre entre les notes. Même ducking que Tinplate.
+
+\medskip
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Réglage & Plage & Défaut & Rôle \\
+\midrule
+\ctl{DUCK} & 0 (off) -- 30\dB & off & baisse la plus forte du délai \\
+\ctl{THRESHOLD} & $-60$ -- 0\,dBFS & $-30$\,dBFS & seuil sur la crête du son sec \\
+\ctl{ATTACK} & 1 -- 200\,ms & 10\,ms & vitesse de la baisse quand le son arrive \\
+\ctl{RELEASE} & 50\,ms -- 3\,s & 300\,ms & vitesse de la remontée quand il s'arrête \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+La baisse vaut autant de décibels que la crête du son sec (gauche ou droite, la plus forte)
+dépasse le seuil, au plus \ctl{DUCK} ; elle est lissée en décibels, par \ctl{ATTACK} quand elle
+croît et par \ctl{RELEASE} quand elle décroît. Le son sec est pris tel qu'on l'entend (retardé de
+la latence, comme le délai). Le vu-mètre \ctl{CUT} montre la baisse en cours (0 à 30\dB). Seul le
+délai baisse : la réponse n'est pas refaite et les échos continuent derrière. \ctl{DUCK} à off : la
+sortie est exactement celle sans ducking.
+
+\subsection{5 MIX : le mélange et la sortie}
 Trois faders, comme sur une table de mixage, et trois vu-mètres.
 
 \medskip
@@ -269,7 +293,7 @@ délai seul (départ d'effet). En liant, \ctl{DRY} fixe le mélange ; en délian
 ceux affichés, sans saut.
 
 Les vu-mètres donnent la crête en dBFS de l'entrée (\ctl{IN}), du délai seul après ses filtres et
-sa largeur, avant le fader \ctl{DELAY} (\ctl{DEL}), et de la sortie (\ctl{OUT}).
+sa largeur et le ducking, avant le fader \ctl{DELAY} (\ctl{DEL}), et de la sortie (\ctl{OUT}).
 
 Niveaux, mélange, \ctl{OUTPUT}, \ctl{LOW CUT}, \ctl{HIGH CUT} et \ctl{WIDTH} rejoignent leur
 nouvelle valeur en 20\,ms, sans refaire la réponse. La dispersion réaligne les phases d'un son
@@ -377,6 +401,8 @@ même retard partout, le retour monte avec la fréquence et les aigus durent.}
   dans le grave à 50\,\% dans l'aigu.
 \item \textsf{Ping-pong highs} : \ctl{PING-PONG} et \ctl{PAN CURVE}, 375\,ms, retour 55\,\% ;
   graves au centre jusqu'à 200\,Hz, ping-pong complet au-dessus de 1\,kHz.
+\item \textsf{Ducked echoes} : 375\,ms partout, retour 60\,\%, \ctl{DUCK} 12\dB{} : les échos
+  baissent pendant la phrase et reviennent dans les silences.
 \end{itemize}
 Ils sont posés d'après des rendus d'essai et le sens des courbes, pas encore réglés à l'oreille
 sur de la musique : prenez-les comme points de départ.
@@ -405,7 +431,8 @@ fichier texte \texttt{.preset} par préréglage. Le contournement n'en fait pas 
 \node[box, right=of conv] (lc) {LOW CUT};
 \node[box, right=of lc] (hc) {HIGH CUT};
 \node[box, right=of hc] (w) {WIDTH};
-\node[draw=ink, circle, inner sep=1pt, right=6mm of w] (sum) {$+$};
+\node[box, right=of w] (duck) {DUCKING};
+\node[draw=ink, circle, inner sep=1pt, right=10mm of duck] (sum) {$+$};
 \node[box, right=6mm of sum] (out) {OUTPUT};
 \node[box, below=6mm of conv] (dry) {retard de la latence\\(son sec)};
 \draw[arr] (in) -- (pre);
@@ -413,7 +440,9 @@ fichier texte \texttt{.preset} par préréglage. Le contournement n'en fait pas 
 \draw[arr] (conv) -- (lc);
 \draw[arr] (lc) -- (hc);
 \draw[arr] (hc) -- (w);
-\draw[arr] (w) -- node[above, font=\sffamily\scriptsize] {DELAY} (sum);
+\draw[arr] (w) -- (duck);
+\draw[arr] (duck) -- node[above, font=\sffamily\scriptsize] {DELAY} (sum);
+\draw[arr, dashed] (duck.south |- dry.east) -- node[right, font=\sffamily\scriptsize] {détecteur} (duck.south);
 \draw[arr] (in.south) |- (dry.west);
 \draw[arr] (dry.east) -| node[pos=0.75, right, font=\sffamily\scriptsize] {DRY} (sum);
 \draw[arr] (sum) -- (out);
@@ -476,6 +505,9 @@ point, le son suit donc avec ce délai.
 \item \textbf{Réverbération} : \ctl{DIFFUSION} à 100\,\%, retards courts (50 à 150\,ms) et
   retour de 80 à 90\,\% ; \ctl{FEEDBACK} plus bas dans l'aigu pour une réverbération plus
   sombre. Une diffusion qui monte avec la fréquence garde un grave net sous des aigus lavés.
+\item \textbf{Ducking} : sur une voix ou un lead, \ctl{DUCK} de 6 à 12\dB{} et \ctl{THRESHOLD}
+  un peu sous la crête des notes garde la phrase nette ; \ctl{RELEASE} long (0,5 à 1\,s) fait
+  remonter les échos plus doucement, court (100\,ms) les rend entre deux notes rapprochées.
 \item \textbf{Longues traînes} : un retour proche de 95\,\% sur un long retard fait une réponse de
   plus de 30\,s : elle est coupée et s'éteint sur ses dernières secondes (\ctl{RESPONSE}).
 \end{itemize}
@@ -484,7 +516,8 @@ point, le son suit donc avec ce délai.
 \section{Fichiers, projets et compatibilité}\label{sec:fichiers}
 \begin{itemize}
 \item Le projet de votre logiciel de musique garde les réglages, les cinq courbes et le jeu A/B
-  inactif.
+  inactif. Un projet de la version 1.0.0 se rouvre tel quel, ducking coupé (les réglages du
+  ducking sont placés après ceux de la 1.0.0, qui gardent leur rang pour l'automation).
 \item Préférence de l'ordinateur (thème), dans le fichier
   \begin{itemize}
   \item sous Windows : \texttt{\%APPDATA\%\textbackslash Spectrolite\textbackslash spectrolite.conf} ;

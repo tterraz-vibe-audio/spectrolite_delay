@@ -20,6 +20,10 @@
  *   -P            ping-pong: input summed to mono, even echoes left, odd ones right
  *   -N            the pan curve used (otherwise ignored: centre; with -P the classic ping-pong;
  *                 with -P and the curve: even echoes at the pan, odd ones mirrored)
+ *   -d DB         ducking depth (default 0: off), as the plugin (SpectroliteDuck, on the dry signal)
+ *   -T DBFS       ducking threshold (default -30)
+ *   -A MS         ducking attack (default 10)
+ *   -E MS         ducking release (default 300)
  * With -i: a stereo file (left and right responses) when they differ (ping-pong, diffusion, pan).
  *   -a MS         look-ahead: the response later by MS (whole samples), the dry sound too (default 5,
  *                 as the plugin; with -i, the response keeps it)
@@ -151,13 +155,15 @@ static bool writeWav(const char* const path, const std::vector<float>& x, const 
 static void usage()
 {
     std::fprintf(stderr, "usage: render [-c CURVES] [-r MS] [-b BPM] [-B BEATS] [-g BEATS] [-s OCT] [-l S]"
-                         " [-m MIX] [-R RATE] [-p MS] [-P] [-N] [-a MS] (in.wav out.wav | -i out.wav)\n");
+                         " [-m MIX] [-R RATE] [-p MS] [-P] [-N] [-a MS] [-d DB] [-T DBFS] [-A MS] [-E MS]"
+                         " (in.wav out.wav | -i out.wav)\n");
 }
 
 int main(int argc, char** argv)
 {
     Settings s;
     double mix = 0.5, aheadMs = 1e3 * kLookAhead, preMs = 0.0;
+    float duckDb = 0.0f, duckThr = -30.0f, duckAtt = 10.0f, duckRel = 300.0f;
     bool impulse = false;
     std::vector<const char*> files;
     for (int a = 1; a < argc; ++a)
@@ -199,6 +205,10 @@ int main(int argc, char** argv)
             case 'R': s.fs = std::atof(v); break;
             case 'p': preMs = std::max(0.0, std::atof(v)); break;
             case 'a': aheadMs = std::max(0.0, std::atof(v)); break;
+            case 'd': duckDb = static_cast<float>(std::atof(v)); break;
+            case 'T': duckThr = static_cast<float>(std::atof(v)); break;
+            case 'A': duckAtt = static_cast<float>(std::atof(v)); break;
+            case 'E': duckRel = static_cast<float>(std::atof(v)); break;
             default: usage(); return 1;
             }
         }
@@ -266,10 +276,13 @@ int main(int argc, char** argv)
     const float gd = static_cast<float>(std::cos(0.5 * M_PI * mix)), gw = static_cast<float>(std::sin(0.5 * M_PI * mix));
     std::vector<float> out(2 * (total - lat));
     float peak = 0.0f;
+    SpectroliteDuck::Ducker duck;
+    duck.set(duckDb, duckThr, duckAtt, duckRel, s.fs);
     for (size_t i = 0; i + lat < total; ++i)
     {
-        out[2 * i] = gd * dL[i] + gw * wL[i + lat];
-        out[2 * i + 1] = gd * dR[i] + gw * wR[i + lat];
+        const float g = duck.active() ? duck.gain(std::max(std::fabs(dL[i]), std::fabs(dR[i]))) : 1.0f;
+        out[2 * i] = gd * dL[i] + g * gw * wL[i + lat];
+        out[2 * i + 1] = gd * dR[i] + g * gw * wR[i + lat];
         peak = std::max(peak, std::max(std::fabs(out[2 * i]), std::fabs(out[2 * i + 1])));
     }
     std::printf("output: %.2f s, peak %.1f dBFS\n", (total - lat) / s.fs, 20.0 * std::log10(std::max(peak, 1e-9f)));

@@ -109,9 +109,10 @@ Then rescan the plugins in your music software: Spectrolite Delay shows up as an
 % ==============================================================================================
 \section{The interface}
 
-The window (cover figure) can be resized and keeps its proportions. It has four numbered
+The window (cover figure) can be resized and keeps its proportions. It has five numbered
 sections: \ctl{1 CURVES}, the curves; \ctl{2 TIME}, the scale of the delays; \ctl{3 TONE \&
-WIDTH}, the tone and stereo of the delay; \ctl{4 MIX}, the mix, the output and the meters. At the
+WIDTH}, the tone and stereo of the delay; \ctl{4 DUCKING}, the delay lowered while you play;
+\ctl{5 MIX}, the mix, the output and the meters. At the
 bottom left, the map of the echoes (\ctl{ECHOES}) and the length of the response
 (\ctl{RESPONSE}). Every control has a tooltip.
 
@@ -125,7 +126,7 @@ bottom left, the map of the echoes (\ctl{ECHOES}) and the length of the response
 \item \ctl{SCHILLER | FROST}: dark theme (the play of colours of labradorite) or light theme,
   kept for all instances.
 \item \ctl{RANDOM}: draws the five curves and every setting at random, except \ctl{TEMPO},
-  \ctl{OUTPUT}, the chain of \ctl{MIX} and the bypass. To come back, first copy to the other set
+  \ctl{OUTPUT}, the chain of \ctl{MIX}, the ducking and the bypass. To come back, first copy to the other set
   (\ctl{A>B}).
 \item \ctl{ACTIVE} / \ctl{BYPASSED}: bypasses the effect (10\,ms crossfade, no click; the signal
   keeps the latency, section~\ref{sec:files}).
@@ -240,7 +241,31 @@ Setting & Range & Default & Role \\
 \bottomrule
 \end{tabularx}
 
-\subsection{4 MIX: mix and output}
+\subsection{4 DUCKING: lowering the delay while you play}
+The delay goes down while the dry signal is over a threshold, and comes back up in the gaps: the
+echoes do not cover the phrase and are heard between the notes. The same ducking as Tinplate.
+
+\medskip
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Setting & Range & Default & Role \\
+\midrule
+\ctl{DUCK} & 0 (off) -- 30\dB & off & largest cut of the delay \\
+\ctl{THRESHOLD} & $-60$ -- 0\,dBFS & $-30$\,dBFS & threshold on the peak of the dry signal \\
+\ctl{ATTACK} & 1 -- 200\,ms & 10\,ms & how fast the delay goes down when the sound comes in \\
+\ctl{RELEASE} & 50\,ms -- 3\,s & 300\,ms & how fast it comes back up when the sound stops \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+The cut is as many decibels as the peak of the dry signal (left or right, the louder) goes over
+the threshold, at most \ctl{DUCK}; it is smoothed in decibels, by \ctl{ATTACK} when it grows and by
+\ctl{RELEASE} when it shrinks. The dry signal is taken as heard (delayed by the latency, like the
+delay). The \ctl{CUT} meter shows the cut now (0 to 30\dB). Only the delay is lowered: the response
+is not rebuilt and the echoes go on behind. \ctl{DUCK} off: the output is exactly that without
+ducking.
+
+\subsection{5 MIX: mix and output}
 Three faders, as on a mixing desk, and three meters.
 
 \medskip
@@ -264,7 +289,7 @@ $-\infty$ to $+6$\dB: \ctl{DELAY} at 0\dB{} and \ctl{DRY} off give the delay alo
 When linking, \ctl{DRY} sets the mix; when unlinking, the levels keep those shown, without a jump.
 
 The meters show the peak level in dBFS of the input (\ctl{IN}), of the delay alone after its
-filters and width, before the \ctl{DELAY} fader (\ctl{DEL}), and of the output (\ctl{OUT}).
+filters, width and ducking, before the \ctl{DELAY} fader (\ctl{DEL}), and of the output (\ctl{OUT}).
 
 Levels, mix, \ctl{OUTPUT}, \ctl{LOW CUT}, \ctl{HIGH CUT} and \ctl{WIDTH} reach their new value in
 20\,ms, without building the response again. Dispersion realigns the phases of a percussive sound
@@ -369,6 +394,8 @@ everywhere, the feedback rises with the frequency and the highs last.}
   15\,\% in the lows to 50\,\% in the highs.
 \item \textsf{Ping-pong highs}: \ctl{PING-PONG} and \ctl{PAN CURVE}, 375\,ms, feedback 55\,\%;
   lows in the centre up to 200\,Hz, full ping-pong above 1\,kHz.
+\item \textsf{Ducked echoes}: 375\,ms everywhere, feedback 60\,\%, \ctl{DUCK} 12\dB: the echoes
+  go down during the phrase and come back in the gaps.
 \end{itemize}
 They were set from test renders and the meaning of the curves, not yet tuned by ear on music: take
 them as starting points.
@@ -397,7 +424,8 @@ bypass is not part of them.
 \node[box, right=of conv] (lc) {LOW CUT};
 \node[box, right=of lc] (hc) {HIGH CUT};
 \node[box, right=of hc] (w) {WIDTH};
-\node[draw=ink, circle, inner sep=1pt, right=6mm of w] (sum) {$+$};
+\node[box, right=of w] (duck) {DUCKING};
+\node[draw=ink, circle, inner sep=1pt, right=10mm of duck] (sum) {$+$};
 \node[box, right=6mm of sum] (out) {OUTPUT};
 \node[box, below=6mm of conv] (dry) {delayed by the latency\\(dry signal)};
 \draw[arr] (in) -- (pre);
@@ -405,7 +433,9 @@ bypass is not part of them.
 \draw[arr] (conv) -- (lc);
 \draw[arr] (lc) -- (hc);
 \draw[arr] (hc) -- (w);
-\draw[arr] (w) -- node[above, font=\sffamily\scriptsize] {DELAY} (sum);
+\draw[arr] (w) -- (duck);
+\draw[arr] (duck) -- node[above, font=\sffamily\scriptsize] {DELAY} (sum);
+\draw[arr, dashed] (duck.south |- dry.east) -- node[right, font=\sffamily\scriptsize] {detector} (duck.south);
 \draw[arr] (in.south) |- (dry.west);
 \draw[arr] (dry.east) -| node[pos=0.75, right, font=\sffamily\scriptsize] {DRY} (sum);
 \draw[arr] (sum) -- (out);
@@ -468,6 +498,9 @@ point, the sound therefore follows with this delay.
 \item \textbf{Reverb}: \ctl{DIFFUSION} at 100\,\%, short delays (50 to 150\,ms) and feedback
   from 80 to 90\,\%; \ctl{FEEDBACK} lower in the highs for a darker reverb. A diffusion that
   rises with the frequency keeps clean lows under washed highs.
+\item \textbf{Ducking}: on a voice or a lead, \ctl{DUCK} at 6 to 12\dB{} and \ctl{THRESHOLD} a
+  little under the peaks of the notes keep the phrase clear; a long \ctl{RELEASE} (0.5 to 1\,s)
+  brings the echoes back gently, a short one (100\,ms) lets them through between close notes.
 \item \textbf{Long tails}: feedback close to 95\,\% on a long delay makes a response longer than
   30\,s: it is cut and fades out over its last seconds (\ctl{RESPONSE}).
 \end{itemize}
@@ -476,7 +509,8 @@ point, the sound therefore follows with this delay.
 \section{Files, projects and compatibility}\label{sec:files}
 \begin{itemize}
 \item The project of your music software keeps the settings, the five curves and the inactive
-  A/B set.
+  A/B set. A project of version 1.0.0 opens as it was, ducking off (the settings of the ducking
+  come after those of 1.0.0, which keep their place for the automation).
 \item Preference of the computer (theme), in the file
   \begin{itemize}
   \item on Windows: \texttt{\%APPDATA\%\textbackslash Spectrolite\textbackslash spectrolite.conf};

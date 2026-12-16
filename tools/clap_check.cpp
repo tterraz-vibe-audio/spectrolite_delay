@@ -12,8 +12,9 @@
  * and parameters changed while running (rebuilt by the thread of the plugin, crossfaded); Sync on
  * the tempo of the host; Sync on Tempo without host tempo; pre-delay, free and on the tempo;
  * ping-pong (half the impulse, the mono sum: even echoes left, odd ones right); diffusion and pan
- * (a response for each side: the impulse on both inputs).  Prints one line per case; exit 1 on
- * a failure.
+ * (a response for each side: the impulse on both inputs); ducking (the delay times the gain of
+ * SpectroliteDuck::Ducker run on the dry signal as heard: the impulse at the latency).  Prints one
+ * line per case; exit 1 on a failure.
  *
  * Copyright (C) 2026 Spectrolite authors
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -190,16 +191,19 @@ public:
             outL.insert(outL.end(), ol.begin(), ol.end());
             outR.insert(outR.end(), orr.begin(), orr.end());
         }
+        SpectroliteDuck::Ducker duck;
+        duck.set(pv[kParamDuck], pv[kParamDuckThreshold], pv[kParamDuckAttack], pv[kParamDuckRelease], kRate);
         double err = 0.0;
         for (long i = 0; i + latency < static_cast<long>(outL.size()) && i < kept + pre; ++i)
         {
+            const double dk = duck.active() ? duck.gain(i == 0 ? 1.0f : 0.0f) : 1.0;
             const long j = i - pre + lookAheadSamples(kRate);   // in the response (it starts late)
             const bool in = j >= 0 && j < static_cast<long>(resp.h.size());
             // the right response (h2, or h when they are the same); ping-pong: the mono sum
             const double hr = in ? (resp.h2.empty() ? resp.h[j] : resp.h2[j]) : 0.0;
             const double m = c.both ? 1.0 : 0.5;
-            const double wantL = (in ? wg * (pingPong ? m * resp.h[j] : resp.h[j]) : 0.0) + (i == 0 ? dg : 0.0);
-            const double wantR = (pingPong ? wg * m * hr : c.both ? wg * hr : 0.0) + (i == 0 && c.both ? dg : 0.0);
+            const double wantL = (in ? dk * wg * (pingPong ? m * resp.h[j] : resp.h[j]) : 0.0) + (i == 0 ? dg : 0.0);
+            const double wantR = dk * (pingPong ? wg * m * hr : c.both ? wg * hr : 0.0) + (i == 0 && c.both ? dg : 0.0);
             err = std::max(err, std::fabs(outL[i + latency] - wantL));
             err = std::max(err, std::fabs(outR[i + latency] - wantR));
         }
@@ -309,6 +313,13 @@ int main(int argc, char** argv)
     cases.push_back({ "diffusion and pan changed while running, ping-pong",
                       { { kParamMix, 100.0f }, { kParamPingPong, 1.0f }, { kParamPanCurve, 1.0f } }, "",
                       washed + "|pan=0:0.5:0 1:0:0", 0.0, true });
+    // ducking: the impulse (0 dBFS) at the threshold does nothing; over it, 20 dB at most, attack 1 ms:
+    // a cut of 0.4 dB, back in 3 s
+    cases.push_back({ "ducking, input at the threshold", { { kParamMix, 100.0f }, { kParamDuck, 20.0f },
+                      { kParamDuckThreshold, 0.0f } }, rain, "", 0.0 });
+    cases.push_back({ "ducking 20 dB, attack 1 ms, release 3 s",
+                      { { kParamMix, 60.0f }, { kParamDuck, 20.0f }, { kParamDuckAttack, 1.0f },
+                        { kParamDuckRelease, 3000.0f } }, rain, "", 0.0 });
     int failures = 0;
     for (const Case& c : cases)
     {

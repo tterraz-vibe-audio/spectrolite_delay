@@ -20,7 +20,9 @@
  *   a g^n, down to -48 dB, its diffuse part as a haze; an image made again only when the settings
  *   or the theme change), the
  *   length of the response over it.
- *   4 MIX (as in Tinplate): faders DRY, DELAY, OUTPUT, the link between DRY and DELAY (linked:
+ *   4 DUCKING (as in Tinplate; after 1.0.0): DUCK, THRESHOLD, ATTACK, RELEASE, meter CUT (the cut of
+ *   the delay now).
+ *   5 MIX (as in Tinplate): faders DRY, DELAY, OUTPUT, the link between DRY and DELAY (linked:
  *   both views of the parameter Mix, equal power), meters IN, DELAY, OUT.
  * Knobs and faders: drag vertically (Shift = fine), mouse wheel, double-click or Ctrl+click = default,
  * right-click = type a value (Enter / Escape).  Lists: click, wheel.  Every control has a tooltip.
@@ -30,7 +32,8 @@
  * (SpectroliteUserPresets.hpp, curves included).
  * Two themes, Schiller (dark: the play of colours of labradorite) and Frost (light), switched in
  * the header; a preference of the user (SpectrolitePrefs.hpp), not saved with the project.
- * RANDOM: every setting but Bypass, Tempo, Output and Link, and the five curves, drawn at random.
+ * RANDOM: every setting but Bypass, Tempo, Output, Link and the ducking, and the five curves, drawn at
+ * random.
  */
 
 #include "DistrhoUI.hpp"
@@ -160,8 +163,9 @@ struct Rect {
 static const Rect kSecCurves = { 20, 70, 760, 400 };    // 1 CURVES
 static const Rect kSecTime   = { 790, 70, 390, 216 };   // 2 TIME
 static const Rect kSecOut    = { 790, 296, 390, 174 };  // 3 TONE & WIDTH
-static const Rect kBottom    = { 20, 480, 900, 268 };   // ECHOES
-static const Rect kSecMix    = { 930, 480, 250, 268 };  // 4 MIX
+static const Rect kBottom    = { 20, 480, 670, 268 };   // ECHOES
+static const Rect kSecDuck   = { 700, 480, 220, 268 };  // 4 DUCKING
+static const Rect kSecMix    = { 930, 480, 250, 268 };  // 5 MIX
 static const Rect kCurveSel  = { 200, 76, 470, 22 };    // DELAY | FEEDBACK | LEVEL | DIFFUSION | PAN
 static const Rect kPlot      = { 84, 112, 676, 300 };   // the curves
 static const Rect kReadout   = { 40, 432, 720, 30 };    // values under the mouse
@@ -169,12 +173,13 @@ static const Rect kSync      = { 806, 121, 56, 22 };
 static const Rect kTimeInfo  = { 960, 206, 210, 64 };   // tempo and delays
 static const Rect kPingPong  = { 1082, 359, 86, 22 };
 static const Rect kPanCurve  = { 1082, 331, 86, 22 };   // above PING-PONG
-static const Rect kMap       = { 150, 510, 750, 206 };  // the echoes
-static const Rect kLengthInfo = { 150, 488, 750, 18 };  // length of the response, over the echoes
+static const Rect kMap       = { 150, 510, 530, 206 };  // the echoes
+static const Rect kLengthInfo = { 150, 488, 530, 18 };  // length of the response, over the echoes
+static const Rect kDuckMeter = { 748, 515, 120, 9 };    // CUT: the cut of the delay by the ducking
 static const Rect kLink      = { 990, 496, 22, 18 };    // chain between the DRY and DELAY faders
 
 enum { kKnobRange = 0, kKnobTempo, kKnobSmooth, kKnobPre, kKnobDry, kKnobWet, kKnobOutput, kKnobLowCut, kKnobHighCut,
-       kKnobWidth, kNumKnobs };
+       kKnobWidth, kKnobDuck, kKnobDuckThreshold, kKnobDuckAttack, kKnobDuckRelease, kNumKnobs };
 
 // a round knob, or a fader (DRY, DELAY, OUTPUT: cx, cy = centre of its track, r = half its length)
 struct KnobDef {
@@ -212,6 +217,16 @@ static const KnobDef kKnobs[kNumKnobs] = {
       "Low-pass on the delay only (12 dB / octave). At the maximum: off." },
     { kParamWidth,  1000.0f, 370.0f, 20.0f, "WIDTH",
       "Stereo width of the delay: 0 % mono, 100 % as it comes, 200 % side doubled." },
+    { kParamDuck,    755.0f, 572.0f, 18.0f, "DUCK",
+      "Ducking: lowers the delay while the input plays, so that the echoes do not cover it and "
+      "come up in the gaps. Largest cut, 0 to 30 dB; 0: off." },
+    { kParamDuckThreshold, 865.0f, 572.0f, 18.0f, "THRESHOLD",
+      "Level of the input (dry signal, peak) over which the delay is lowered: as many dB as the "
+      "input goes over it, at most DUCK." },
+    { kParamDuckAttack,  755.0f, 668.0f, 18.0f, "ATTACK",
+      "How fast the delay goes down when the input comes in, 1 to 200 ms." },
+    { kParamDuckRelease, 865.0f, 668.0f, 18.0f, "RELEASE",
+      "How fast the delay comes back up when the input stops, 50 ms to 3 s." },
 };
 
 // settings with a few named values: a box that opens a list (instead of a knob)
@@ -267,7 +282,7 @@ static const float kLawPos[kLawPoints] = { 0.0f, 0.15f, 0.35f, 0.55f, 0.82f, 1.0
 enum {
     kZoneCurveSel = 0, kZonePlot, kZoneReadout, kZoneSync, kZoneTimeInfo, kZoneMap, kZoneLengthInfo, kZonePreset,
     kZoneBypass, kZoneTheme, kZoneAB, kZoneCopy, kZoneIn, kZoneWet, kZoneOut, kZoneRandom, kZonePingPong, kZoneLink,
-    kZonePanCurve, kNumZones
+    kZonePanCurve, kZoneDuckMeter, kNumZones
 };
 
 struct Zone {
@@ -317,7 +332,7 @@ static const Zone kZones[kNumZones] = {
       "Copies the current settings into the other set (A > B or B > A)." },
     { { kMeterX[0] - 3, kMeterTop - 4, kMeterW + 6, kMeterBottom - kMeterTop + 28 }, "IN", "Input peak level, dBFS." },
     { { kMeterX[1] - 3, kMeterTop - 4, kMeterW + 6, kMeterBottom - kMeterTop + 28 }, "DELAY",
-      "Peak level of the delay alone (after the filters and width, before the DELAY fader), dBFS." },
+      "Peak level of the delay alone (after the filters, width and ducking, before the DELAY fader), dBFS." },
     { { kMeterX[2] - 3, kMeterTop - 4, kMeterW + 6, kMeterBottom - kMeterTop + 28 }, "OUT",
       "Output peak level, dBFS." },
     { kRandom, "RANDOM",
@@ -335,6 +350,8 @@ static const Zone kZones[kNumZones] = {
       "first echo on the left, the second on the right...). On, with PING-PONG: the even echoes at the "
       "pan, the odd ones mirrored; the curve at L 100 is the classic ping-pong, in the centre no "
       "ping-pong: a ping-pong in the highs only, say." },
+    { { kDuckMeter.x - 32, kDuckMeter.y - 5, kDuckMeter.w + 72, kDuckMeter.h + 10 }, "CUT",
+      "Cut of the delay by the ducking now, dB (0 to 30)." },
 };
 
 static const int kHoverZoneBase = 100;
@@ -369,6 +386,7 @@ public:
         fValues[kParamMeterIn] = -9.5f;
         fValues[kParamMeterWet] = -14.0f;
         fValues[kParamMeterOut] = -8.2f;
+        fValues[kParamMeterDuck] = 7.5f;
 #endif
     }
 
@@ -433,6 +451,8 @@ protected:
         {
             fDemoPresetDone = true;
             applyPreset(SPECTROLITE_UI_DEMO_PRESET);
+            if (fValues[kParamDuck] < 0.05f)
+                fValues[kParamMeterDuck] = 0.0f;   // no cut shown without ducking
         }
 #endif
 #ifdef SPECTROLITE_UI_DEMO_MENU
@@ -475,6 +495,7 @@ protected:
         drawTimeSection();
         drawOutputSection();
         drawBottom();
+        drawDuckSection();
         drawMixSection();
         if (fMenuOpen)
             drawPresetMenu();
@@ -822,7 +843,11 @@ private:
 
     static float defaultValue(const int p) { return kSpectroliteRanges[p].def; }
 
-    static bool logarithmic(const int p) { return p == kParamRange || p == kParamLowCut || p == kParamHighCut; }
+    static bool logarithmic(const int p)
+    {
+        return p == kParamRange || p == kParamLowCut || p == kParamHighCut || p == kParamDuckAttack
+            || p == kParamDuckRelease;
+    }
 
     static bool whole(const int p) { return p == kParamSync || p == kParamBeats || p == kParamGrid || p == kParamPingPong
                                        || p == kParamPanCurve; }
@@ -1053,17 +1078,24 @@ private:
         const std::string list = curves ? std::string(other + 6, curves) : std::string(other + 6);
         std::istringstream in(list);
         in.imbue(std::locale::classic());
+        // a set of 1.0.0 stops before the ducking (kParamDuck values): the rest at its defaults
         float values[kPresetParamCount];
+        int count = 0;
         for (int i = 0; i < kPresetParamCount; ++i)
         {
             float v;
             if (!(in >> v) || !std::isfinite(v))
-                return;
+                break;
             values[i] = clampValue(i, v);
+            count = i + 1;
             char comma = ',';
-            if (i + 1 < kPresetParamCount && (!(in >> comma) || comma != ','))
-                return;
+            if (!(in >> comma) || comma != ',')
+                break;
         }
+        if (count < kParamDuck)
+            return;
+        for (int i = count; i < kPresetParamCount; ++i)
+            values[i] = defaultValue(i);
         DelayCurves c;
         if (curves != nullptr)
             c.fromString(curves + 8);
@@ -1109,8 +1141,8 @@ private:
         for (int i = 0; i < kPresetParamCount; ++i)
         {
             const SpectroliteRange& r = kSpectroliteRanges[i];
-            if (!isPresetParam(i) || i == kParamTempo || i == kParamOutput || i == kParamLink)
-                values[i] = fValues[i];
+            if (!isPresetParam(i) || i == kParamTempo || i == kParamOutput || i == kParamLink || i >= kParamDuck)
+                values[i] = fValues[i];   // the ducking kept (as in Tinplate)
             else if (i == kParamDry || i == kParamWet)
                 values[i] = linked() ? fValues[i] : -24.0f * draw(fRandom);
             else if (whole(i))
@@ -1430,7 +1462,7 @@ private:
         const char* fmt = "%.0f";
         if (p == kParamSmooth)
             fmt = "%.2f";
-        else if (p == kParamOutput || p == kParamTempo)
+        else if (p == kParamOutput || p == kParamTempo || p == kParamDuck || (p == kParamDuckAttack && v < 9.95f))
             fmt = "%.1f";
         std::snprintf(buf, size, fmt, v);
     }
@@ -1548,6 +1580,15 @@ private:
         case kParamWidth:
         case kParamMix:    std::snprintf(buf, size, "%.0f %%", v); break;
         case kParamOutput: std::snprintf(buf, size, "%+.1f dB", v); break;
+        case kParamDuck:
+            if (v < 0.05f)
+                std::snprintf(buf, size, "off");
+            else
+                std::snprintf(buf, size, "%.1f dB", v);
+            break;
+        case kParamDuckThreshold: std::snprintf(buf, size, "%.0f dBFS", v); break;
+        case kParamDuckAttack:    std::snprintf(buf, size, v < 9.95f ? "%.1f ms" : "%.0f ms", v); break;
+        case kParamDuckRelease:   secondsText(v * 1e-3, buf, size); break;
         default:           std::snprintf(buf, size, "%.2f", v); break;
         }
     }
@@ -1606,6 +1647,9 @@ private:
         {
         case kParamRange: return !sync();
         case kParamTempo: return sync();
+        case kParamDuckThreshold:
+        case kParamDuckAttack:
+        case kParamDuckRelease: return fValues[kParamDuck] >= 0.05f;   // no effect while the depth is 0
         default:          return true;
         }
     }
@@ -1979,6 +2023,7 @@ private:
         panel(kSecTime);
         panel(kSecOut);
         panel(kBottom);
+        panel(kSecDuck);
         panel(kSecMix);
     }
 
@@ -2322,7 +2367,7 @@ private:
 
     void drawMixSection()
     {
-        sectionTitle(kSecMix, "4", "MIX", "");
+        sectionTitle(kSecMix, "5", "MIX", "");
         // scale of the dry and delay faders, on the left of the dry one
         const KnobDef& f = kKnobs[kKnobDry];
         const float marks[] = { 6.0f, 0.0f, -12.0f, -24.0f, -40.0f, -60.0f };
@@ -2337,6 +2382,46 @@ private:
         drawKnob(kKnobOutput);
         drawLink();
         drawMeters();
+    }
+
+    void drawDuckSection()
+    {
+        sectionTitle(kSecDuck, "4", "DUCKING", "");
+        for (int k = kKnobDuck; k <= kKnobDuckRelease; ++k)
+            drawKnob(k);
+
+        // cut of the delay, 0 .. 30 dB, growing from the left (as Tinplate)
+        const Rect& m = kDuckMeter;
+        const float cy = m.y + m.h * 0.5f;
+        label(m.x - 8, cy, 9.5f, fT->text, ALIGN_RIGHT | ALIGN_MIDDLE, "CUT", 1);
+        beginPath();
+        roundedRect(m.x, m.y, m.w, m.h, 2);
+        fillColor(fT->deepWell);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->meterEdge);
+        stroke();
+        const float cut = fValues[kParamMeterDuck];
+        const float f = std::fmin(std::fmax(cut / 30.0f, 0.0f), 1.0f);
+        if (f > 0.002f)
+        {
+            beginPath();
+            roundedRect(m.x + 1.5f, m.y + 1.5f, (m.w - 3.0f) * f, m.h - 3.0f, 1.5f);
+            fillPaint(linearGradient(m.x, 0, m.x + m.w, 0, fT->deep, fT->hot));
+            fill();
+        }
+        beginPath();
+        for (int d = 10; d < 30; d += 10)
+        {
+            const float x = m.x + 1.5f + (m.w - 3.0f) * d / 30.0f;
+            moveTo(x + 0.5f, m.y - 2);
+            lineTo(x + 0.5f, m.y + m.h + 2);
+        }
+        strokeColor(fT->meterEdge);
+        stroke();
+        char b[16];
+        std::snprintf(b, sizeof(b), cut >= 0.05f ? "-%.1f" : "0", cut);
+        label(m.x + m.w + 8, cy, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b);
     }
 
     // chain between the dry and delay faders: whole when linked, broken when not
@@ -2904,7 +2989,7 @@ private:
         }
         label(r.x + 84, y, 9.5f, fLength.fadeStart >= 0.0 ? fT->gold : fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b, 0.2f);
         const int lat = SpectroliteConv::kHeadBlock + lookAheadSamples(sampleRate());
-        std::snprintf(b, sizeof(b), "latency %d samples (%.1f ms)", lat, 1e3 * lat / sampleRate());
+        std::snprintf(b, sizeof(b), "latency %.1f ms", 1e3 * lat / sampleRate());
         label(r.x + r.w, y, 9.5f, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, b, 0.2f);
     }
 
@@ -3145,7 +3230,7 @@ private:
     spectrolite::Profiles fProfiles;
     spectrolite::Length fLength;
     // map of the echoes: image, and the theme it was made for (-1: to make again)
-    static const int kMapW = 375, kMapH = 103;   // half the size drawn
+    static const int kMapW = 265, kMapH = 103;   // half the size drawn
     NanoImage fMap;
     int fMapTheme = -1;
     double fPre = 0.0;            // pre-delay heard, s (the map starts the echoes after it)

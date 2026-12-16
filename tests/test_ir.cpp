@@ -9,6 +9,7 @@
  */
 #include "Convolver.hpp"
 #include "DelayIR.hpp"
+#include "SpectroliteParams.hpp"
 
 #include <chrono>
 #include <complex>
@@ -584,6 +585,39 @@ static void bench()
     }
 }
 
+// ducking (SpectroliteDuck, from Tinplate): off exactly, the cut, its attack and release
+static void testDucking()
+{
+    const double fs = 48000.0;
+    SpectroliteDuck::Ducker d;
+    d.set(0.0f, -30.0f, 10.0f, 300.0f, fs);
+    bool exact = !d.active();
+    for (int i = 0; i < 1000; ++i)
+        exact = exact && !d.active() && d.gain(1.0f) == 1.0f;
+    check(exact, "ducking off: gain exactly 1, never active");
+
+    d.set(12.0f, -30.0f, 10.0f, 300.0f, fs);
+    const float peak = std::pow(10.0f, -10.0f / 20.0f);   // 20 dB over the threshold: the depth, 12 dB
+    for (int i = 0; i < 480; ++i)
+        d.gain(peak);
+    near(d.cut, 12.0 * (1.0 - std::exp(-1.0)), 0.01, "ducking: attack, 1 - 1/e of the cut after 10 ms");
+    float g = 1.0f;
+    for (int i = 0; i < 48000; ++i)
+        g = d.gain(peak);
+    near(d.cut, 12.0, 1e-3, "ducking: the depth at most");
+    near(20.0 * std::log10(g), -12.0, 1e-3, "ducking: gain -12 dB");
+    d.cut = 0.0f;
+    for (int i = 0; i < 4800; ++i)
+        d.gain(std::pow(10.0f, -26.0f / 20.0f));   // 4 dB over the threshold: 4 dB
+    near(d.cut, 4.0, 1e-3, "ducking: as many dB as over the threshold");
+    for (int i = 0; i < 14400; ++i)
+        d.gain(0.0f);
+    near(d.cut, 4.0 * std::exp(-1.0), 0.01, "ducking: release, 1/e of the cut after 300 ms");
+    for (int i = 0; i < 10 * 48000; ++i)
+        g = d.gain(0.0f);
+    check(g == 1.0f && d.cut == 0.0f, "ducking: back to exactly no cut (gain exactly 1)");
+}
+
 int main(int argc, char** argv)
 {
     testCurves();
@@ -601,6 +635,7 @@ int main(int argc, char** argv)
     testDiffusion();
     testPan();
     testConvolver();
+    testDucking();
     if (argc > 1 && std::strcmp(argv[1], "--bench") == 0)
         bench();
     std::printf("test_ir: %d checks, %d failed\n", gChecks, gFailures);

@@ -71,7 +71,24 @@ V2 au § 10).
   `/usr/bin/gh release create`. Ligne sur la page de l'organisation ; aperçu social
   `../logos/apercu_social/spectrolite_delay.png` à téléverser à la main (Settings → Social preview).
   **Tout changement livré demande un nouveau numéro** ; seule la dernière release est gardée (règle des autres greffons).
-- Reste : écoute (V2 surtout), essai dans un hôte, préréglages à l'oreille, installateur sur un vrai Windows.
+- **Ducking** (2026-12-16, après la 1.0.0 ; demande de l'utilisateur, Clear de Tinplate écarté : second moteur de
+  convolution, remise à zéro non temps réel, peu utile ici) : `SpectroliteDuck::Ducker` (`SpectroliteParams.hpp`,
+  loi de Tinplate) ; paramètres `duck` (0-30 dB, 0 = off), `duck_threshold` (−60..0 dBFS, −30), `duck_attack`
+  (1-200 ms, 10), `duck_release` (50-3000 ms, 300), sortie `meter_duck` ; **placés après Bypass** : aucune entrée
+  de la 1.0.0 ne change d'indice (automation) ; jeux A/B de la 1.0.0 (19 valeurs) lus, ducking à ses défauts ;
+  clés des préréglages de l'utilisateur `duck`… (absentes : défauts). Détecteur : crête du son sec tel qu'on
+  l'entend (anneau lu à la latence), gain sur le délai après WIDTH, avant le mélange ; vu-mètre DEL après le
+  ducking. Interface : section **4 DUCKING** (DUCK, THRESHOLD, ATTACK, RELEASE, vu-mètre CUT ; réglages pâles à
+  DUCK off), MIX devient **5**, ECHOES rétrécie (carte 530 px) ; RANDOM ne touche pas au ducking (comme
+  Tinplate). Préréglage d'usine **Ducked echoes** (375 ms, retour 60 %, DUCK 12 dB ; pas réglé à l'oreille).
+  `render` : options `-d`, `-T`, `-A`, `-E`. Vérifié : tests 227 (stricts et `-ffast-math`, dont la loi : coupé
+  exactement 1, attaque et relâchement à 1/e, retour exact à 0) ; `clap_check` 18 cas (dont ducking au seuil :
+  identique, et 20 dB : modèle à 2e-8 ; sans le ducking dans le modèle : 5e-3, le cas le détecte) ; **DUCK à 0 :
+  sortie identique au bit à la 1.0.0** sur les 16 cas d'avant (et à 20 dB sous le seuil) ; validateur 47/47 Linux
+  et Windows (assertions de DPF déjà présentes en 1.0.0) ; captures `doc/captures/` refaites, manuels FR/EN
+  (11 pages), README. Écoute : `build/ecoute/v3_ducking/` (lead et pluck, Ducked echoes avec DUCK 0 et 12 dB).
+  **Non publié** (pour une 1.1.0 : numéro à changer, procédure de la 1.0.0).
+- Reste : écoute (V2 et ducking), essai dans un hôte, préréglages à l'oreille, installateur sur un vrai Windows.
 
 ## Fichiers
 

@@ -37,11 +37,17 @@ enum SpectroliteParam {
     kParamMix,            // linked mix, % (equal power: wet sin, dry cos of 90 degrees x mix)
     kParamOutput,         // output gain, dB
     kParamBypass,         // host bypass
+    // after 1.0.0: after the bypass, so that no input of 1.0.0 changes its index (automation, A / B)
+    kParamDuck,           // ducking depth: largest cut of the delay while the input plays, dB (0 = off)
+    kParamDuckThreshold,  // ducking threshold on the input peak, dBFS
+    kParamDuckAttack,     // ducking attack, ms
+    kParamDuckRelease,    // ducking release, ms
     // outputs
     kParamMeterIn,        // input peak, dBFS
-    kParamMeterWet,       // wet peak, dBFS
+    kParamMeterWet,       // wet peak (after the ducking), dBFS
     kParamMeterOut,       // output peak, dBFS
     kParamTempoUsed,      // tempo of the delays with Sync: the host's, or Tempo, BPM
+    kParamMeterDuck,      // cut of the delay by the ducking, dB (positive)
     kParamCount
 };
 
@@ -69,10 +75,15 @@ static const SpectroliteRange kSpectroliteRanges[kParamCount] = {
     {    0.0f,   100.0f,    40.0f },   // mix, %
     {  -24.0f,    12.0f,     0.0f },   // output, dB
     {    0.0f,     1.0f,     0.0f },   // bypass
+    {    0.0f,    30.0f,     0.0f },   // duck, dB (0 = off)
+    {  -60.0f,     0.0f,   -30.0f },   // duck threshold, dBFS
+    {    1.0f,   200.0f,    10.0f },   // duck attack, ms
+    {   50.0f,  3000.0f,   300.0f },   // duck release, ms
     {  -60.0f,     6.0f,   -60.0f },   // meter in
     {  -60.0f,     6.0f,   -60.0f },   // meter wet
     {  -60.0f,     6.0f,   -60.0f },   // meter out
     {    0.0f,   240.0f,   120.0f },   // tempo used
+    {    0.0f,    30.0f,     0.0f },   // meter duck, dB
 };
 
 static const float kLowCutOff = 20.0f;       // low cut at its minimum: no filter
@@ -216,6 +227,51 @@ static inline double preDelay(const float* const p, const double hostBpm)
 
 }   // namespace SpectroliteLaw
 
+// ------------------------------------------------------------------------------------------------
+// Ducking (after 1.0.0, as in Tinplate): the delay is lowered while the input plays.  Detector:
+// peak max(|L|, |R|) of the dry signal as heard (delayed by the latency, like the delay); cut = as
+// many dB as it goes over the threshold, at most the depth; smoothed in dB by a one-pole filter,
+// attack when the cut grows, release when it shrinks.  Depth 0 and the cut back under 1e-3 dB: no
+// gain applied at all (the output to the bit as without ducking).
+namespace SpectroliteDuck {
+
+static inline float targetDb(const float levelDb, const float thresholdDb, const float depthDb)
+{
+    return std::fmin(std::fmax(levelDb - thresholdDb, 0.0f), depthDb);
+}
+
+struct Ducker
+{
+    float depth = 0.0f, thresholdDb = -30.0f, threshold = 0.0316f;
+    float attack = 0.0f, release = 0.0f;   // one-pole coefficients
+    float cut = 0.0f;                      // dB, >= 0
+
+    // no ramp: the cut is smoothed by the attack and release themselves
+    void set(const float depthDb, const float thrDb, const float attackMs, const float releaseMs, const double fs)
+    {
+        depth = depthDb;
+        thresholdDb = thrDb;
+        threshold = std::pow(10.0f, thrDb * 0.05f);
+        attack = static_cast<float>(std::exp(-1000.0 / (std::fmax(attackMs, 0.01f) * fs)));
+        release = static_cast<float>(std::exp(-1000.0 / (std::fmax(releaseMs, 0.01f) * fs)));
+    }
+
+    bool active() const { return depth > 0.0f || cut > 0.0f; }
+
+    // gain of the delay for a peak of the dry signal; follows the cut
+    float gain(const float peak)
+    {
+        const float target = peak > threshold ? targetDb(8.6858896f * std::log(peak), thresholdDb, depth) : 0.0f;
+        const float a = target > cut ? attack : release;
+        cut = target + a * (cut - target);
+        if (target == 0.0f && cut < 1e-3f)
+            cut = 0.0f;
+        return cut > 0.0f ? std::exp(-0.11512925f * cut) : 1.0f;
+    }
+};
+
+}   // namespace SpectroliteDuck
+
 static inline bool operator==(const spectrolite::Settings& a, const spectrolite::Settings& b)
 {
     return a.curves == b.curves && a.rangeMs == b.rangeMs && a.sync == b.sync && a.rangeBeats == b.rangeBeats
@@ -290,6 +346,9 @@ static const SpectrolitePreset kSpectrolitePresets[] = {
                "delay=0:0.3:0 1:0.3:0|feedback=0:0.6842:0 1:0.6842:0|diffusion=0:0.15:0 1:0.5:0"),
     makePreset("Ping-pong highs", { { kParamRange, 1000 }, { kParamPingPong, 1 }, { kParamPanCurve, 1 }, { kParamMix, 40 } },
                "delay=0:0.375:0 1:0.375:0|feedback=0:0.5789:0 1:0.5789:0|pan=0:0.5:0 0.333:0.5:0 0.566:0:0 1:0:0"),
+    // after 1.0.0: ducking
+    makePreset("Ducked echoes", { { kParamRange, 1000 }, { kParamMix, 45 }, { kParamDuck, 12 } },
+               "delay=0:0.375:0 1:0.375:0|feedback=0:0.6316:0 1:0.6316:0"),
 };
 
 static const int kSpectrolitePresetCount = sizeof(kSpectrolitePresets) / sizeof(kSpectrolitePresets[0]);

@@ -37,6 +37,8 @@ echoes while the highs dissolve into a reverb. With short times the delay no lon
   1 s or 4 beats).
 - **Tone & width** of the delay: low cut, high cut, width, **ping-pong** (even echoes left, odd
   echoes right).
+- **Ducking** (as in Tinplate): the delay goes down while the dry signal plays over a threshold and
+  comes back in the gaps (depth up to 30 dB, threshold, attack, release, a meter of the cut).
 - **Mix**: **Dry**, **Delay** and **Output** faders; Dry and Delay linked as one equal-power mix
   (the automated parameter) or set separately.
 - **Interface**: curve editor with the curve heard (dashed) and the values at the frequency under

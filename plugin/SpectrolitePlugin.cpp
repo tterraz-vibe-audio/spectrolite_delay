@@ -16,7 +16,7 @@
  *   L -> L and R -> R with the same response, or with Ping-pong the even echoes left and the
  *   odd ones right, or (diffusion, pan) a response for each side (DelayIR.hpp; Convolver.hpp: blocks of 256 samples; the response starts kLookAhead late,
  *   latency 256 samples + kLookAhead, reported to the host) -> low cut ->
- *   high cut -> width -> wet;
+ *   high cut -> width -> x ducking gain -> wet;
  *   out = wet x gw + dry x gd (dry: the ring buffer read the latency back); gw, gd: the Dry and
  *   Delay levels, or linked the Mix, equal power: gw = sin(pi/2 mix), gd = cos(pi/2 mix)
  *   -> output gain -> bypass crossfade (to the delayed dry signal: same latency).
@@ -26,6 +26,11 @@
  * the new response is crossfaded in by the convolver.  activate() builds it at once: rendering
  * starts with the right response.  Levels, mix, width, filters and output go to their new values in
  * 20 ms.
+ *
+ * Ducking (after 1.0.0, from Tinplate; SpectroliteParams.hpp, SpectroliteDuck): the delay is
+ * lowered while the dry signal as heard (the ring buffer read the latency back) goes over the
+ * threshold.  Depth 0 and the cut back to 0: the gain is not applied (output to the bit as
+ * without ducking).  The meter of the delay is taken after it.
  */
 
 #include "DistrhoPlugin.hpp"
@@ -285,11 +290,27 @@ protected:
             break;
         case kParamMix:    set(p, "Mix (linked)", "mix", "%"); break;
         case kParamOutput: set(p, "Output", "output", "dB"); break;
+        case kParamDuck:   set(p, "Duck", "duck", "dB"); break;
+        case kParamDuckThreshold: set(p, "Duck threshold", "duck_threshold", "dB"); break;
+        case kParamDuckAttack:
+            set(p, "Duck attack", "duck_attack", "ms");
+            p.hints |= kParameterIsLogarithmic;
+            break;
+        case kParamDuckRelease:
+            set(p, "Duck release", "duck_release", "ms");
+            p.hints |= kParameterIsLogarithmic;
+            break;
         case kParamMeterIn:  output(p, "Input level", "meter_in", "dB"); break;
         case kParamMeterWet: output(p, "Delay level", "meter_wet", "dB"); break;
         case kParamMeterOut: output(p, "Output level", "meter_out", "dB"); break;
         case kParamTempoUsed:
             output(p, "Tempo used", "tempo_used", "BPM");
+            p.ranges.min = kSpectroliteRanges[index].min;
+            p.ranges.max = kSpectroliteRanges[index].max;
+            p.ranges.def = kSpectroliteRanges[index].def;
+            break;
+        case kParamMeterDuck:
+            output(p, "Duck cut", "meter_duck", "dB");
             p.ranges.min = kSpectroliteRanges[index].min;
             p.ranges.max = kSpectroliteRanges[index].max;
             p.ranges.def = kSpectroliteRanges[index].def;
@@ -408,7 +429,7 @@ protected:
             fPreLeft = fPreFade;
         }
 
-        float peakIn = 0.0f, peakWet = 0.0f, peakOut = 0.0f;
+        float peakIn = 0.0f, peakWet = 0.0f, peakOut = 0.0f, peakDuck = 0.0f;
         float wet[2][kChunk], dry[2][kChunk];
         uint32_t done = 0;
         while (done < frames)
@@ -439,6 +460,13 @@ protected:
                     const float m = (wl + wr) * 0.5f, s = (wl - wr) * 0.5f * wd;
                     wl = m + s;
                     wr = m - s;
+                }
+                if (fDuck.active())
+                {
+                    const float duck = fDuck.gain(std::fmax(std::fabs(sl), std::fabs(sr)));
+                    wl *= duck;
+                    wr *= duck;
+                    peakDuck = std::fmax(peakDuck, fDuck.cut);
                 }
                 peakWet = std::fmax(peakWet, std::fmax(std::fabs(wl), std::fabs(wr)));
 
@@ -472,6 +500,7 @@ protected:
         fParams[kParamMeterIn] = gainToDb(fMeterIn, -60.0f);
         fParams[kParamMeterWet] = gainToDb(fMeterWet, -60.0f);
         fParams[kParamMeterOut] = gainToDb(fMeterOut, -60.0f);
+        fParams[kParamMeterDuck] = peakDuck;
     }
 
 private:
@@ -672,6 +701,8 @@ private:
         fBypass.set(fParams[kParamBypass] > 0.5f ? 1.0f : 0.0f, ramp ? static_cast<int>(0.01 * sr) : 0);
         fLowCut.set(fParams[kParamLowCut], sr, n);
         fHighCut.set(fParams[kParamHighCut], sr, n);
+        fDuck.set(fParams[kParamDuck], fParams[kParamDuckThreshold], fParams[kParamDuckAttack],
+                  fParams[kParamDuckRelease], sr);
     }
 
     void resetState()
@@ -691,6 +722,8 @@ private:
         fHighCut.reset(fParams[kParamHighCut], getSampleRate());
         setTargets(false);
         fMeterIn = fMeterWet = fMeterOut = 0.0f;
+        fDuck.cut = 0.0f;
+        fParams[kParamMeterDuck] = 0.0f;
     }
 
     float fParams[kParamCount];
@@ -720,6 +753,7 @@ private:
     int fLatency = SpectroliteConv::kHeadBlock;   // samples, reported to the host (+ the look-ahead)
     int fPreCur = 0, fPreNext = 0, fPreLeft = 0, fPreFade = 1;   // pre-delay, crossfade between two taps
     Butterworth fLowCut, fHighCut;
+    SpectroliteDuck::Ducker fDuck;
     float fMeterIn = 0.0f, fMeterWet = 0.0f, fMeterOut = 0.0f;
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SpectrolitePlugin)
