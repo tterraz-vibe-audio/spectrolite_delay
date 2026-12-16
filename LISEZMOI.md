@@ -30,9 +30,12 @@ LV2 Linux, GPL 3. Étude et décisions : `../ETUDE_DELAY_SPECTRAL.md` (S-D1 à S
   ligne au-dessus de la carte des échos. Préréglages d'usine inchangés (liés). Paramètres insérés avant `mix` :
   indices décalés (rien de publié). `clap_check` 12 cas (dont deux déliés), validateur 47/47 Linux et Windows.
 - **Manuel français** `doc/manuel.tex` (brouillon, 9 pages ; captures `doc/captures/`, figures `doc/figures.py`) :
-  à jour de tout ce qui précède ; compiler dans `build/doc/` (`pdflatex -output-directory=../build/doc`, ×3).
-  Manuel anglais à faire.
-- Reste : écoute et essai dans un hôte, préréglages à l'oreille, manuel anglais, installateur, dépôt GitHub.
+  à jour de tout ce qui précède ; **manuel anglais** `doc/manual.tex` (2026-12-16) ; PDF suivis, compilés dans
+  `doc/` (`pdflatex` ×3, intermédiaires ignorés). `README.md` en anglais pour GitHub (« in development, no release »).
+- **Dépôt GitHub privé** `tterraz-vibe-audio/spectrolite_delay` (`origin`, `master` suivi ; créé le 2026-12-16).
+  Pas de topics ni de ligne sur la page de l'organisation tant qu'il est privé.
+- Reste : écoute et essai dans un hôte, préréglages à l'oreille, installateur, logo, numéro 1.0.0, release
+  (dépôt public : accord).
 
 ## Fichiers
 
@@ -95,7 +98,7 @@ tempo (crans de 1/16), Long highs, Laser ; `pluck/` : les mêmes sur la phrase d
   réponse pendant qu'on glisse un point (jusqu'à 0,2 s à 30 s : à juger à l'oreille, sinon construction
   en plusieurs fils).
 - Vrai hôte aussi : faders (glisser, lien, automation de `mix` liée), vu-mètres.
-- Préréglages à l'oreille ; manuel anglais, `README.md`, installateur, logo, dépôt GitHub (accord).
+- Préréglages à l'oreille ; installateur, logo, version 1.0.0, dépôt public et release (accord).
 - Captures : version autonome Windows `make -j1 -C plugin jack BUILD_DIR_SUFFIX=-demo
   DPF_TARGET_DIR=../build-demo/bin` + variables MinGW de `build.sh` +
   `CXXFLAGS="-DSPECTROLITE_UI_DEMO=-1 -DSPECTROLITE_UI_DEMO_THEME=<0|1> -DSPECTROLITE_UI_DEMO_PRESET=<n>
