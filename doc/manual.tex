@@ -1,0 +1,443 @@
+% Spectrolite Delay - user manual (English version of manuel.tex).
+% pdflatex manual.tex (three passes); figures: python3 figures.py (doc/fig_*_en.pdf).
+% Copyright (C) 2026 Spectrolite authors - SPDX-License-Identifier: GPL-3.0-or-later
+\documentclass[a4paper,11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{schiller}{HTML}{2E8CB8}
+\definecolor{ink}{HTML}{1E2832}
+\definecolor{frost}{HTML}{EAF0F5}
+
+\newcommand{\ctl}[1]{\textsf{\textbf{#1}}}   % name of an element of the interface
+\newcommand{\dB}{\,dB}
+\newcommand{\dBFS}{\,dBFS}
+\setlist{itemsep=1pt,topsep=3pt}
+\emergencystretch=3em
+\graphicspath{{./}{captures/}}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\title{\textsf{\textbf{SPECTRO}}\textcolor{schiller}{\textsf{\textbf{LITE}}}~\textsf{DELAY}\\[4pt]
+\large Spectral delay --- user manual and description of the algorithm}
+\author{Version 0.1.0}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\includegraphics[width=\textwidth]{schiller_rain.png}
+\end{center}
+
+\newpage
+\tableofcontents
+\newpage
+
+% ==============================================================================================
+\section{Overview}
+
+Spectrolite Delay is a delay whose \textbf{time}, \textbf{feedback} and \textbf{level} are drawn
+\textbf{over the frequency}. The highs can come back before the lows (a ``rain''), the lows before
+the highs (a ``rise''), each band of frequencies on its own subdivision of the tempo; or only the
+lows can repeat, or only the highs last. With short times (a few tens of milliseconds) the delay no
+longer makes distinct echoes: it \emph{disperses} the sound, like the ``zap'' of a kick or a laser
+shot.
+
+Three curves over the frequency axis (20\,Hz to 20\,kHz, logarithmic scale) decide everything:
+\begin{itemize}
+\item \ctl{DELAY}: the delay of the first echo of each frequency;
+\item \ctl{FEEDBACK}: the part of each echo that comes back, hence how long the echoes last;
+\item \ctl{LEVEL}: the level of the echoes, from $-60$ to $+6$\dB{} (at the very bottom: nothing).
+\end{itemize}
+Echo $n$ ($n = 0, 1, \ldots$) of frequency $f$ comes at $(n+1)\,\tau(f)$, at the level
+$a(f)\,g(f)^n$ ($\tau$: DELAY, $g$: FEEDBACK, $a$: LEVEL). The delay is computed as one impulse
+response, played by convolution (section~\ref{sec:algo}): everything drawn is heard exactly,
+without filters in series or sweeping artefacts.
+
+Spectrolite Delay is free software (GPL~3 or later). It comes as a VST3 and CLAP plugin for
+Windows and Linux, and as an LV2 plugin for Linux.
+
+% ==============================================================================================
+\section{Installation}
+
+\paragraph{Windows (64-bit).} Copy the folder \texttt{spectrolite\_delay.vst3} into
+\texttt{C:\textbackslash Program Files\textbackslash Common Files\textbackslash VST3\textbackslash}
+and, if your music software reads CLAP, \texttt{spectrolite\_delay.clap} into
+\texttt{C:\textbackslash Program Files\textbackslash Common Files\textbackslash CLAP\textbackslash}.
+
+\paragraph{Linux (x86-64).} Copy \texttt{spectrolite\_delay.vst3} into
+\texttt{\textasciitilde/.vst3/}, \texttt{spectrolite\_delay.clap} into
+\texttt{\textasciitilde/.clap/}, or \texttt{spectrolite\_delay.lv2} into \texttt{\textasciitilde/.lv2/}.
+
+Then rescan the plugins in your music software: Spectrolite Delay shows up as an effect
+(\emph{Fx|Delay}), in stereo.
+
+% ==============================================================================================
+\section{Getting started in one minute}
+
+\begin{enumerate}
+\item Insert Spectrolite Delay on a track (a lead, a drum loop, a voice).
+\item Open the list of presets (at the top) and try \textsf{Rain down}, \textsf{Rise up},
+  \textsf{Tempo bands}, \textsf{Long highs}, \textsf{Bass echo only}.
+\item Choose \ctl{DELAY} above the graph and drag the points: lows on the left, highs on the
+  right; higher, later.
+\item Switch to \ctl{FEEDBACK} to decide which frequencies last, to \ctl{LEVEL} for those you
+  hear.
+\item Turn \ctl{SYNC} on to lock the delays to the tempo of the song.
+\item Set the mix with the \ctl{DRY} and \ctl{DELAY} faders (linked by the chain: one mix); on a
+  send track, choose \textsf{Send (100\,\% wet)}.
+\end{enumerate}
+
+% ==============================================================================================
+\section{The interface}
+
+The window (cover figure) can be resized and keeps its proportions. It has four numbered
+sections: \ctl{1 CURVES}, the curves; \ctl{2 TIME}, the scale of the delays; \ctl{3 TONE \&
+WIDTH}, the tone and stereo of the delay; \ctl{4 MIX}, the mix, the output and the meters. At the
+bottom left, the map of the echoes (\ctl{ECHOES}) and the length of the response
+(\ctl{RESPONSE}). Every control has a tooltip.
+
+\subsection{Header}
+\begin{itemize}
+\item \textbf{List of presets}: factory presets, then yours (section~\ref{sec:presets}). An
+  asterisk shows that a setting or a curve changed since loading; the mouse wheel goes to the
+  next or previous one.
+\item \ctl{A | B}: two sets of settings to compare, curves included; \ctl{A>B} (or \ctl{B>A})
+  copies the active set into the other. Both are saved with the project.
+\item \ctl{SCHILLER | FROST}: dark theme (the play of colours of labradorite) or light theme,
+  kept for all instances.
+\item \ctl{RANDOM}: draws the three curves and every setting at random, except \ctl{TEMPO},
+  \ctl{OUTPUT}, the chain of \ctl{MIX} and the bypass. To come back, first copy to the other set
+  (\ctl{A>B}).
+\item \ctl{ACTIVE} / \ctl{BYPASSED}: bypasses the effect (10\,ms crossfade, no click; the signal
+  keeps the latency, section~\ref{sec:files}).
+\end{itemize}
+
+\subsection{1 CURVES: drawing the curves}
+The selector \ctl{DELAY | FEEDBACK | LEVEL} chooses the curve to draw; the other two are drawn as
+thin lines. The horizontal axis goes from 20\,Hz to 20\,kHz (logarithmic scale), the vertical axis
+is graduated in the unit of the curve (ms or beats, \%, dB). With the mouse:
+\begin{itemize}
+\item drag a point (\textsf{Shift}: fine adjustment); the two ends only move up and down;
+\item drag the small diamond in the middle of a segment to bend it (upwards: it bulges upwards);
+  double-click a diamond: straight segment;
+\item double-click on empty space: adds a point (32 at most);
+\item double-click or right-click a point: removes it;
+\item double-click an end: the curve becomes flat again, at its default value (DELAY 30\,\% of
+  \ctl{RANGE}, FEEDBACK 38\,\%, LEVEL 0\dB).
+\end{itemize}
+The curve \emph{heard} is drawn dashed: the curve smoothed by \ctl{SMOOTH} and, with \ctl{SYNC},
+with the delays rounded by \ctl{GRID}. Under the graph, \ctl{AT THIS FREQUENCY} gives, at the
+frequency under the mouse, the delay, feedback and level heard and how long its echoes last (down
+to $-60$\dB). Every change builds the response again, heard after a short crossfade
+(section~\ref{sec:algo}).
+
+\subsection{ECHOES and RESPONSE}
+\begin{itemize}
+\item \ctl{ECHOES}: every echo, time from left to right and frequency from bottom to top
+  (20\,Hz to 20\,kHz). The first echo of each frequency is at its delay, the next ones at twice,
+  three times\ldots{} (after \ctl{PRE-DELAY}); the colour gives the level, down to $-48$\dB. A
+  sloping DELAY curve makes oblique lines: \emph{chirps}, glides in frequency.
+\item \ctl{RESPONSE}: the length of the response (up to the last echo at $-90$\dB); beyond 30\,s
+  the response is cut and its last seconds fade out (section~\ref{sec:algo}). The latency, 256
+  samples plus 5\,ms, is shown on the right.
+\end{itemize}
+
+\subsection{Using the controls}
+\begin{itemize}
+\item drag vertically (a fader follows the mouse); with \textsf{Shift}, fine adjustment;
+\item mouse wheel: a small step;
+\item double-click or \textsf{Ctrl}+click: default value;
+\item right-click: type a value (\textsf{Enter} to accept, \textsf{Escape} to cancel);
+\item lists (\ctl{BEATS}, \ctl{GRID}, presets): click, or mouse wheel.
+\end{itemize}
+
+% ==============================================================================================
+\section{Settings}
+
+\subsection{2 TIME: the scale of the delays}
+The top of the \ctl{DELAY} curve is \ctl{RANGE} (free time) or \ctl{BEATS} (with \ctl{SYNC}); a
+point at half height gives half of it. Under the knobs: the tempo used, the top of the curve and
+the span of the delays heard.
+
+\medskip
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Setting & Range & Default & Role \\
+\midrule
+\ctl{SYNC} & off, on & off & delays in beats of the tempo (quarter notes) \\
+\ctl{RANGE} & 10\,ms -- 4\,s & 1\,s & top of the curve without \ctl{SYNC} \\
+\ctl{BEATS} & 1/4, 1/2, 1, 2, 4, 8, 16 & 4 & top of the curve with \ctl{SYNC}, in beats \\
+\ctl{GRID} & off, 1/32, 1/16T, 1/16, 1/8T, 1/8, 1/4 & 1/16 & step of the delays with \ctl{SYNC}
+  (T: triplet) \\
+\ctl{TEMPO} & 40 -- 240\,BPM & 120 & tempo with \ctl{SYNC} when the host gives none \\
+\ctl{SMOOTH} & 0 -- 1 octave & 0 (off) & smoothing of the three curves over the frequency \\
+\ctl{PRE-DELAY} & 0 -- 1\,s; 0 -- 4 beats & off & wait before all the echoes (with \ctl{SYNC} in
+  beats, rounded to the step of \ctl{GRID}) \\
+\bottomrule
+\end{tabularx}
+
+\paragraph{RANGE.} Short times (under 50\,ms) no longer make distinct echoes but a
+\emph{dispersion}: the frequencies of one hit arrive one after the other (the ``zap'' of a kick,
+a laser). Long times make echoes.
+
+\paragraph{SYNC and GRID.} With \ctl{SYNC}, each delay is rounded to the step of \ctl{GRID}: the
+curve drawn becomes a staircase of subdivisions of the tempo. The tempo is that of the host if it
+gives one, otherwise \ctl{TEMPO}; a change of the host's tempo builds the response again.
+\ctl{GRID} off: continuous delays, proportional to the beat.
+
+\paragraph{SMOOTH.} Smooths the three curves with a Gaussian whose standard deviation is given in
+octaves. A sharp edge over the frequency ``rings'' in time (like a steep filter); smoothing softens
+it. With \ctl{SYNC}, it joins the steps of the staircase with glides (figure~\ref{fig:smooth}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig_smooth_en.pdf}
+\caption{Response of the Tempo bands preset (120\,BPM, \ctl{BEATS} 1): lows on a quarter of a
+beat, mids on a half, highs on three quarters. Left without smoothing, right with \ctl{SMOOTH} at
+0.15 octave: the bands are joined by glides.}
+\label{fig:smooth}
+\end{figure}
+
+\paragraph{PRE-DELAY.} Echo $n$ of a frequency comes at the pre-delay plus $(n+1)$ times its
+delay. A change goes through a 20\,ms crossfade, without building the response again.
+
+\subsection{3 TONE \& WIDTH: tone and stereo of the delay}
+These settings act on the delay alone, before the mix.
+
+\medskip
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Setting & Range & Default & Role \\
+\midrule
+\ctl{LOW CUT} & 20\,Hz (off) -- 1\,kHz & off & high-pass on the delay, 12\dB/octave \\
+\ctl{HIGH CUT} & 1\,kHz -- 20\,kHz (off) & off & low-pass on the delay, 12\dB/octave \\
+\ctl{WIDTH} & 0 -- 200\,\% & 100\,\% & stereo width of the delay: 0 mono, 200 side doubled \\
+\ctl{PING-PONG} & off, on & off & input summed to mono, echoes alternately left (the first) and
+  right \\
+\bottomrule
+\end{tabularx}
+
+\subsection{4 MIX: mix and output}
+Three faders, as on a mixing desk, and three meters.
+
+\medskip
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Setting & Range & Default & Role \\
+\midrule
+\ctl{DRY} & off ($-\infty$) -- $+6$\dB & $-1.8$\dB{} (linked) & level of the dry signal \\
+\ctl{DELAY} & off ($-\infty$) -- $+6$\dB & $-4.6$\dB{} (linked) & level of the delay \\
+chain & linked, unlinked & linked & \ctl{DRY} and \ctl{DELAY} make one mix \\
+\ctl{OUTPUT} & $-24$ -- $+12$\dB & 0\dB & gain of the whole output \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\textbf{Linked} (chain closed, the default), both faders show one setting, \ctl{Mix} $m$ from 0
+to 100\,\% (40\,\% by default), at equal power: the delay gets $\sin(\frac{\pi}{2}m)$ and the
+dry signal $\cos(\frac{\pi}{2}m)$; raising one lowers the other, both at most 0\dB. \ctl{Mix} is
+what your music software automates. \textbf{Unlinked}, each fader sets its own level, from
+$-\infty$ to $+6$\dB: \ctl{DELAY} at 0\dB{} and \ctl{DRY} off give the delay alone (send).
+When linking, \ctl{DRY} sets the mix; when unlinking, the levels keep those shown, without a jump.
+
+The meters show the peak level in dBFS of the input (\ctl{IN}), of the delay alone after its
+filters and width, before the \ctl{DELAY} fader (\ctl{DEL}), and of the output (\ctl{OUT}).
+
+Levels, mix, \ctl{OUTPUT}, \ctl{LOW CUT}, \ctl{HIGH CUT} and \ctl{WIDTH} reach their new value in
+20\,ms, without building the response again. Dispersion realigns the phases of a percussive sound
+and can raise its peak by several decibels (+5\dB{} on a kick with \textsf{Dispersion zap}): then
+lower \ctl{OUTPUT}.
+
+\subsection{The curves}
+
+\medskip
+\noindent\begin{tabularx}{\textwidth}{@{}llL@{}}
+\toprule
+Curve & From bottom to top & Meaning \\
+\midrule
+\ctl{DELAY} & 0 -- \ctl{RANGE} (or \ctl{BEATS}) & delay of the first echo, between two echoes \\
+\ctl{FEEDBACK} & 0 -- 95\,\% & part of an echo that comes back in the next one \\
+\ctl{LEVEL} & silence, then $-60$ -- $+6$\dB & level of the first echo (0\dB{} at 10/11 of the
+  height) \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+The level is applied outside the loop: echo $n$ is $a\,g^n$, and the delay is always stable
+(feedback at most 95\,\%). It is \emph{minimum phase}, like an analogue equaliser: a sharp edge of
+\ctl{LEVEL} never lets an echo be heard before its time (no pre-echo), it only delays the
+neighbouring frequencies a little.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig_reponse_en.pdf}
+\caption{Two responses computed by the plugin, level over time and frequency. Left,
+\textsf{Rain down}: the DELAY curve goes down from 600\,ms in the lows to 100\,ms in the highs,
+each echo is a glide from the highs to the lows. Right, \textsf{Long highs}: the same delay
+everywhere, the feedback rises with the frequency and the highs last.}
+\label{fig:reponse}
+\end{figure}
+
+% ==============================================================================================
+\section{Presets}\label{sec:presets}
+
+\subsection{Factory presets}
+\begin{itemize}
+\item \textsf{Default}: 300\,ms everywhere, feedback 38\,\%, mix 40\,\%: an ordinary delay, a
+  starting point for drawing.
+\item \textsf{Rain down}: the highs come back at 100\,ms, the lows at 600\,ms, feedback 50\,\%:
+  each echo falls from the highs to the lows.
+\item \textsf{Rise up}: the opposite, lows first.
+\item \textsf{Dispersion zap}: \ctl{RANGE} 50\,ms, 40\,ms of delay at 20\,Hz, none above
+  2\,kHz, no feedback, delay only: the ``zap'' of a kick.
+\item \textsf{Laser}: 200\,ms in the lows, none above 10\,kHz, bent curve, a little feedback: a
+  laser shot.
+\item \textsf{Tempo bands}: \ctl{SYNC}, \ctl{BEATS} 1; lows (under 500\,Hz) on a quarter of a
+  beat, mids (500\,Hz -- 2\,kHz) on a half, highs on three quarters; \ctl{SMOOTH} 0.15 octave.
+\item \textsf{Bass echo only}: 375\,ms, feedback 50\,\%, only the lows (under 200\,Hz, off at
+  500\,Hz) have echoes.
+\item \textsf{Long highs}: 250\,ms everywhere; feedback 19\,\% in the lows, 38\,\% at 1\,kHz,
+  86\,\% in the highs; lows at $-6$\dB; \ctl{SMOOTH} 0.3 octave.
+\item \textsf{Send (100\,\% wet)}: the default curves, delay only, \ctl{LOW CUT} at 60\,Hz: for a
+  send track.
+\end{itemize}
+They were set from test renders and the meaning of the curves, not yet tuned by ear on music: take
+them as starting points.
+
+\subsection{Your presets}
+In the list, \textsf{Save current settings\ldots} saves the settings and the three curves under a
+name (\textsf{Enter} to accept, \textsf{Escape} to cancel); the cross of a row deletes it. They are
+shared by all instances and all projects of the computer, in the folder \texttt{presets} next to
+\texttt{spectrolite.conf} (section~\ref{sec:files}), one text file \texttt{.preset} per preset. The
+bypass is not part of them.
+
+% ==============================================================================================
+\section{The algorithm}\label{sec:algo}
+
+\subsection{Signal flow}
+
+\begin{center}
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  box/.style={draw=ink, rounded corners=2pt, fill=frost, minimum height=8mm, inner sep=3pt,
+              font=\sffamily\footnotesize, align=center},
+  arr/.style={-{Stealth[length=2mm]}, thick, ink}, node distance=4mm]
+\node[box] (in) {input\\(L, R)};
+\node[box, right=6mm of in] (pre) {PRE-DELAY};
+\node[box, right=of pre] (conv) {convolution\\(response of the curves)};
+\node[box, right=of conv] (lc) {LOW CUT};
+\node[box, right=of lc] (hc) {HIGH CUT};
+\node[box, right=of hc] (w) {WIDTH};
+\node[draw=ink, circle, inner sep=1pt, right=6mm of w] (sum) {$+$};
+\node[box, right=6mm of sum] (out) {OUTPUT};
+\node[box, below=6mm of conv] (dry) {delayed by the latency\\(dry signal)};
+\draw[arr] (in) -- (pre);
+\draw[arr] (pre) -- (conv);
+\draw[arr] (conv) -- (lc);
+\draw[arr] (lc) -- (hc);
+\draw[arr] (hc) -- (w);
+\draw[arr] (w) -- node[above, font=\sffamily\scriptsize] {DELAY} (sum);
+\draw[arr] (in.south) |- (dry.west);
+\draw[arr] (dry.east) -| node[pos=0.75, right, font=\sffamily\scriptsize] {DRY} (sum);
+\draw[arr] (sum) -- (out);
+\end{tikzpicture}}
+\end{center}
+
+The same response serves both channels (left to left, right to right); with \ctl{PING-PONG}, the
+input is summed to mono and the response is split between the even echoes (left) and the odd ones
+(right). The convolution is partitioned (FFT by blocks), with a latency of 256 samples; the
+response is computed 5\,ms ahead, so that bands with zero delay keep their level. The latency, 256
+samples plus 5\,ms, is reported to the music software, which compensates it; the dry signal is
+delayed as much to stay aligned.
+
+\subsection{The response}
+With $\tau(f)$, $g(f)$ and $a(f)$ the curves heard, the frequency response is
+\[
+H(f) = \frac{A(f)\,e^{-j\varphi(f)}}{1 - g(f)\,e^{-j\varphi(f)}},
+\qquad \varphi(f) = 2\pi \int_0^f \tau(\nu)\,d\nu ,
+\]
+where $A$ is the minimum-phase filter of magnitude $a$ (real cepstrum). The group delay of echo
+$n$ is exactly $(n+1)\,\tau(f)$: each frequency comes back at its delay, and a sloping curve gives
+chirps. Steps:
+\begin{enumerate}
+\item the curves are sampled on 1\,025 points from 20\,Hz to 20\,kHz, converted
+  ($\tau = y \times \text{RANGE}$, rounded to the step of \ctl{GRID} with \ctl{SYNC};
+  $g = 0.95\,y$; $a = 10^{(66y - 60)/20}$), then smoothed by \ctl{SMOOTH};
+\item the length is the arrival of the last echo above $-90$\dB{} of the loudest, plus a margin;
+  beyond 30\,s, the response is cut at $L = 30$\,s and the echoes after $L - F$
+  ($F = \min(L/4, 4\,\text{s})$) fade out down to $-80$\dB{} at $L$ (exact sum of the series,
+  continuous over the frequency: nothing wraps around);
+\item $H$ is computed on an FFT grid long enough for what wraps around to stay under $-90$\dB,
+  then brought back to time by an inverse FFT, with a 10\,ms fade at the end.
+\end{enumerate}
+The response is computed in a separate thread, never in the audio thread: 15\,ms for a 6\,s
+response, 150 to 200\,ms for 30\,s. The new response comes in through a crossfade; while you drag a
+point, the sound therefore follows with this delay.
+
+% ==============================================================================================
+\section{Tips}
+\begin{itemize}
+\item \textbf{Mix}: as an insert, faders linked, \ctl{DELAY} between $-8$ and $-4$\dB{}
+  (\ctl{Mix} from 25 to 45\,\%); on a send, \ctl{DRY} off, \ctl{DELAY} at 0\dB{} and \ctl{LOW CUT}
+  to keep the low end clean.
+\item \textbf{Low end}: strong feedback in the lows quickly muddies the mix; lower \ctl{FEEDBACK}
+  on the left, or \ctl{LEVEL}, or raise \ctl{LOW CUT}.
+\item \textbf{Sharp edges}: a sharp step over the frequency rings like a steep filter;
+  \ctl{SMOOTH} (0.1 to 0.3 octave) rounds it.
+\item \textbf{Tempo}: \ctl{SYNC} with \ctl{GRID} at 1/16 keeps the echoes on the grid of the
+  song; \ctl{GRID} off gives continuous glides locked to the beat.
+\item \textbf{Dispersion}: \ctl{RANGE} under 50\,ms, \ctl{FEEDBACK} at 0, \ctl{DRY} off, and
+  watch the output peak.
+\item \textbf{Long tails}: feedback close to 95\,\% on a long delay makes a response longer than
+  30\,s: it is cut and fades out over its last seconds (\ctl{RESPONSE}).
+\end{itemize}
+
+% ==============================================================================================
+\section{Files, projects and compatibility}\label{sec:files}
+\begin{itemize}
+\item The project of your music software keeps the settings, the three curves and the inactive
+  A/B set.
+\item Preference of the computer (theme), in the file
+  \begin{itemize}
+  \item on Windows: \texttt{\%APPDATA\%\textbackslash Spectrolite\textbackslash spectrolite.conf};
+  \item on Linux: \texttt{\textasciitilde/.config/spectrolite/spectrolite.conf}
+    (\texttt{\$XDG\_CONFIG\_HOME} instead of \texttt{\textasciitilde/.config} if it is set);
+  \end{itemize}
+  your presets in the folder \texttt{presets} next to it.
+\item Latency: 256 samples plus 5\,ms, reported to the host; when bypassed, the plugin keeps this
+  latency.
+\item Stereo input and output; a mono signal enters through both channels.
+\end{itemize}
+
+% ==============================================================================================
+\section{Known limitations}
+\begin{itemize}
+\item The factory presets are not yet tuned by ear.
+\item While you drag a point on a long response (20 to 30\,s), the sound follows 0.1 to 0.2\,s
+  late.
+\end{itemize}
+
+% ==============================================================================================
+\section{Credits}
+Spectrolite Delay, \copyright{} 2026 Spectrolite authors, licence GPL~3 or later (file
+\texttt{COPYING}). It uses pffft (Julien Pommier, after FFTPACK, BSD-like licence), DPF (Filipe
+Coelho, ISC licence), NanoVG (Mikko Mononen, zlib), pugl (David Robillard, ISC), the CLAP (MIT)
+and LV2 (ISC) headers, the DejaVu Sans font and stb (public domain); their licences are in
+\texttt{THIRD\_PARTY\_LICENSES.txt}.
+
+\end{document}

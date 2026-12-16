@@ -1,0 +1,86 @@
+# Spectrolite Delay
+
+A **spectral delay** for VST3, CLAP and LV2: the **time**, the **feedback** and the **level** of the
+echoes are three curves drawn over the frequency. The highs can come back before the lows (a
+"rain"), the lows before the highs (a "rise"), each band on its own subdivision of the tempo; only
+the lows can repeat, or only the highs last. With short times the delay no longer echoes but
+**disperses** the sound: the "zap" of a kick, a laser shot.
+
+![Spectrolite Delay, Schiller theme, Rain down preset](doc/captures/schiller_rain.png)
+
+> **Status**: in development, no release yet. Not yet tried in a real host; factory presets not yet
+> tuned by ear.
+
+## Features
+
+- **Three curves** over 20 Hz - 20 kHz (log scale), up to 32 points each with a tension per segment:
+  **DELAY** (first echo of each frequency), **FEEDBACK** (0-95 %), **LEVEL** (-60 to +6 dB, or silent).
+  Echo *n* of frequency *f* comes at (*n* + 1) τ(*f*), at the level *a*(*f*) *g*(*f*)ⁿ.
+- **Exact**: the delay is computed as one impulse response (closed-form sum of the echoes,
+  minimum-phase level, no wrap-around) and played by partitioned convolution: what you draw is
+  what you hear, without filter banks or sweeping artefacts. Sloping curves make chirps.
+- **Time**: **Range** (10 ms - 4 s) or, with **Sync**, **Beats** of the host's tempo rounded to a
+  **Grid** (1/32 to 1/4, triplets); **Smooth** over the frequency (0-1 octave); **Pre-delay** (up to
+  1 s or 4 beats).
+- **Tone & width** of the delay: low cut, high cut, width, **ping-pong** (even echoes left, odd
+  echoes right).
+- **Mix**: **Dry**, **Delay** and **Output** faders; Dry and Delay linked as one equal-power mix
+  (the automated parameter) or set separately.
+- **Interface**: curve editor with the curve heard (dashed) and the values at the frequency under
+  the mouse, a **map of the echoes** (time against frequency), length of the response, meters;
+  factory and user presets (curves included), **A/B** comparison, **RANDOM**, dark (Schiller) and
+  light (Frost) themes, tooltips everywhere, keyboard entry of values, resizable window.
+
+![Frost theme, Tempo bands preset, level curve](doc/captures/frost_bands.png)
+
+## Formats
+
+| Platform | Formats |
+|---|---|
+| Windows 64-bit | VST3, CLAP |
+| Linux x86-64 | VST3, CLAP, LV2 |
+
+Latency: 256 samples + 5 ms, reported to the host.
+
+## Installation
+
+**Windows**: copy the `spectrolite_delay.vst3` folder to `C:\Program Files\Common Files\VST3\` and
+`spectrolite_delay.clap` to `C:\Program Files\Common Files\CLAP\`.
+
+**Linux**: copy `spectrolite_delay.vst3` to `~/.vst3/`, `spectrolite_delay.clap` to `~/.clap/` or
+`spectrolite_delay.lv2` to `~/.lv2/`.
+
+## Documentation
+
+- **User manual**: [`doc/manual.pdf`](doc/manual.pdf) (English), [`doc/manuel.pdf`](doc/manuel.pdf)
+  (French): every setting, the presets, tips, and a description of the algorithm, with figures
+  computed by the engine itself (`doc/figures.py`, through `tools/render.cpp`).
+- Developer notes (French): [`LISEZMOI.md`](LISEZMOI.md).
+
+## Building
+
+From Linux with MinGW-w64 (`-posix`) and git: `./build.sh` clones DPF at the tested commit, applies
+`patches/`, runs the tests, and builds the Windows and Linux binaries into `bin/`
+(`BENCH=1 ./build.sh` also prints the time to build a few responses). `build/render` plays a WAV
+file through the delay, or writes the response alone (options at the top of `tools/render.cpp`).
+The manuals need `python3-numpy`, `python3-matplotlib` and `pdflatex`:
+
+```sh
+./build.sh tests && cd doc && python3 figures.py
+for m in manual manuel; do pdflatex $m.tex && pdflatex $m.tex && pdflatex $m.tex; done
+```
+
+## Tests
+
+`tests/test_ir.cpp` (155 checks), built twice (strict, and with the plugin's `-O3 -ffast-math`):
+pure delay, echoes *a gⁿ*, group delay measured against the curve, Sync, minimum phase of the
+level, cut at 30 s without wrap-around, pre-delay, ping-pong, look-ahead, convolver. Also
+`tests/test_prefs.cpp` and `tests/test_user_presets.cpp`; an end-to-end check plays the CLAP plugin
+in a minimal host and compares its output to the computed response (`tools/clap_check.cpp`, 12
+cases). Steinberg's VST3 validator passes 47/47 on the Linux and Windows builds.
+
+## Licence
+
+GPL-3.0-or-later (`COPYING`). The binaries also contain pffft (BSD-like), DPF (ISC), NanoVG (zlib),
+pugl (ISC), the CLAP (MIT) and LV2 (ISC) headers, the DejaVu Sans font and stb (public domain):
+their notices are in `THIRD_PARTY_LICENSES.txt`.
