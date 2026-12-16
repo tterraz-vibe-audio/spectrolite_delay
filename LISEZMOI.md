@@ -135,9 +135,12 @@ tempo (crans de 1/16), Long highs, Laser ; `pluck/` : les mêmes sur la phrase d
   réponse pendant qu'on glisse un point (jusqu'à 0,2 s à 30 s : à juger à l'oreille, sinon construction
   en plusieurs fils).
 - Vrai hôte aussi : faders (glisser, lien, automation de `mix` liée), vu-mètres.
-- Préréglages à l'oreille ; installateur sur un vrai Windows, version 1.0.0 (`getVersion`, `VERSION` de
-  l'installateur, `\author` des manuels, PDF recompilés avant `makensis`), dépôt public et release (accord) ; aperçu social et ligne
-  de la page de l'organisation au passage en public.
+- Écoute de la V2 (`build/ecoute/v2/`), préréglages à l'oreille ; installateur sur un vrai Windows ; aperçu social à
+  téléverser à la main. Prochaine release (nouveau numéro) : `getVersion`, `VERSION` de l'installateur, `\author` des
+  manuels, PDF recompilés avant `makensis`, archives comme `build/release/1.0.0/`, retirer la release précédente
+  (étiquette gardée).
+- Pistes vues, non proposées : carte des échos sans indication du pan ; ping-pong et diffusion à trames de 21 ms
+  (flou sous 20 ms de retard).
 - Captures : version autonome Windows `make -j1 -C plugin jack BUILD_DIR_SUFFIX=-demo
   DPF_TARGET_DIR=../build-demo/bin` + variables MinGW de `build.sh` +
   `CXXFLAGS="-DSPECTROLITE_UI_DEMO=-1 -DSPECTROLITE_UI_DEMO_THEME=<0|1> -DSPECTROLITE_UI_DEMO_PRESET=<n>
