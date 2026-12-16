@@ -11,8 +11,11 @@ echoes while the highs dissolve into a reverb. With short times the delay no lon
 
 ![Spectrolite Delay, Schiller theme, Rain down preset](doc/captures/schiller_rain.png)
 
-> **Status**: in development, no release yet. Not yet tried in a real host; factory presets not yet
-> tuned by ear.
+**Download**: [latest release](https://github.com/tterraz-vibe-audio/spectrolite_delay/releases/latest)
+(Windows installer, Windows and Linux archives, manuals).
+
+> **Status**: version 1.0.0, the first release. Not yet tried systematically in the various hosts;
+> factory presets set from test renders, not yet tuned by ear on music. Reports are welcome.
 
 ## Features
 
@@ -57,12 +60,12 @@ Latency: 256 samples + 5 ms, reported to the host.
 
 ## Installation
 
-**Windows**: run `Spectrolite-Delay-<version>-setup.exe` (VST3, optional CLAP and user manuals;
+**Windows**: run `Spectrolite-Delay-<version>-setup.exe` from the release (VST3, optional CLAP and user manuals;
 uninstaller in Windows settings). Manually: copy the `spectrolite_delay.vst3` folder to
 `C:\Program Files\Common Files\VST3\` and `spectrolite_delay.clap` to
 `C:\Program Files\Common Files\CLAP\`.
 
-**Linux**: copy `spectrolite_delay.vst3` to `~/.vst3/`, `spectrolite_delay.clap` to `~/.clap/` or
+**Linux**: unpack the `…-linux-x86_64.tar.gz` of the release and copy `spectrolite_delay.vst3` to `~/.vst3/`, `spectrolite_delay.clap` to `~/.clap/` or
 `spectrolite_delay.lv2` to `~/.lv2/`.
 
 ## Documentation

@@ -7,7 +7,7 @@ Unicode true
 !include "x64.nsh"
 
 !define NAME     "Spectrolite Delay"
-!define VERSION  "0.1.0"
+!define VERSION  "1.0.0"
 !define BUNDLE   "spectrolite_delay"
 !define MANUAL   "Spectrolite-Delay-manuel.pdf"
 !define MANUAL_EN "Spectrolite-Delay-manual.pdf"

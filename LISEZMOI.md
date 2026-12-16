@@ -33,8 +33,8 @@ V2 au § 10).
 - **Manuel français** `doc/manuel.tex` (brouillon, 9 pages ; captures `doc/captures/`, figures `doc/figures.py`) :
   à jour de tout ce qui précède ; **manuel anglais** `doc/manual.tex` (2026-12-16) ; PDF suivis, compilés dans
   `doc/` (`pdflatex` ×3, intermédiaires ignorés). `README.md` en anglais pour GitHub (« in development, no release »).
-- **Dépôt GitHub privé** `tterraz-vibe-audio/spectrolite_delay` (`origin`, `master` suivi ; créé le 2026-12-16).
-  Pas de topics ni de ligne sur la page de l'organisation tant qu'il est privé.
+- **Dépôt GitHub** `tterraz-vibe-audio/spectrolite_delay` (`origin`, `master` suivi ; créé privé le 2026-12-16, public
+  depuis la release 1.0.0 ; description et topics comme les autres greffons).
 - **Logo** (2026-12-16) : `doc/logo/` (SVG, PNG 512, 256, 64), fait par `../logos/faire_logos.py` (carte des échos
   de Rain down, liseré irisé) ; en tête du `README.md`.
 - **Installateur Windows** (2026-12-16) : `installer/spectrolite.nsi` (NSIS, d'après Noise Padifier : VST3 obligatoire,
@@ -61,8 +61,17 @@ V2 au § 10).
   haze, Ping-pong highs ; rendus `build/ecoute/v2/` (lead et pluck, `02a` sans diffusion pour comparer `02b`,
   `06a` ping-pong classique pour comparer `06b`). Tests 220, `clap_check` 16 cas (impulsion sur les deux entrées), validateur 47/47 Linux et Windows ; manuels FR/EN
   (11 pages), README, captures refaits ; installateur refait.
-- Reste : écoute (V2 surtout), essai dans un hôte, préréglages à l'oreille, installateur sur un vrai Windows, numéro
-  1.0.0, release (dépôt public : accord).
+- **Release `v1.0.0` publiée** (2026-12-16, demande de l'utilisateur ; dépôt passé **public** le même jour) : numéro
+  1.0.0 (`getVersion`, `VERSION` de l'installateur, `\author` des manuels, PDF recompilés avant `makensis`),
+  README (lien vers la release, statut) ; validateur 47/47 Linux et Windows, installateur sous Wine (préfixe neuf
+  `build/wine_inst100` : binaires identiques à `bin/`, manuels, désinstallé proprement). Fichiers dans
+  `build/release/1.0.0/` (non suivi) : installateur, `Spectrolite-Delay-1.0.0-windows.zip` (VST3, CLAP),
+  `Spectrolite-Delay-1.0.0-linux-x86_64.tar.gz` (VST3, CLAP, LV2), chacun avec `COPYING`,
+  `THIRD_PARTY_LICENSES.txt` et les deux manuels ; manuels seuls ; notes `build/release/notes-1.0.0.md` ;
+  `/usr/bin/gh release create`. Ligne sur la page de l'organisation ; aperçu social
+  `../logos/apercu_social/spectrolite_delay.png` à téléverser à la main (Settings → Social preview).
+  **Tout changement livré demande un nouveau numéro** ; seule la dernière release est gardée (règle des autres greffons).
+- Reste : écoute (V2 surtout), essai dans un hôte, préréglages à l'oreille, installateur sur un vrai Windows.
 
 ## Fichiers
 
