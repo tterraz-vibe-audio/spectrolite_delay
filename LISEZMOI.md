@@ -87,8 +87,12 @@ V2 au § 10).
   sortie identique au bit à la 1.0.0** sur les 16 cas d'avant (et à 20 dB sous le seuil) ; validateur 47/47 Linux
   et Windows (assertions de DPF déjà présentes en 1.0.0) ; captures `doc/captures/` refaites, manuels FR/EN
   (11 pages), README. Écoute : `build/ecoute/v3_ducking/` (lead et pluck, Ducked echoes avec DUCK 0 et 12 dB).
-  **Non publié** (pour une 1.1.0 : numéro à changer, procédure de la 1.0.0).
-- Reste : écoute (V2 et ducking), essai dans un hôte, préréglages à l'oreille, installateur sur un vrai Windows.
+- **Release `v1.1.0` publiée** (2026-12-16, demande de l'utilisateur ; ducking) : numéro 1.1.0 (`getVersion`,
+  `VERSION` de l'installateur, `\author` des manuels, README), `build.sh` complet (tests 227, `clap_check` 18 cas),
+  validateur 47/47 Linux et Windows, installateur sous Wine (préfixe neuf `build/wine_inst110` : VST3, CLAP, manuels
+  identiques à `bin/` et `doc/`, `DisplayVersion` 1.1.0, désinstallé proprement). Fichiers dans `build/release/1.1.0/`
+  (même contenu que la 1.0.0), notes `build/release/notes-1.1.0.md` ; release `v1.0.0` retirée, étiquette gardée.
+- Reste : écoute (V2 et ducking, `build/ecoute/v3_ducking/`), essai dans un hôte, préréglages à l'oreille, installateur sur un vrai Windows.
 
 ## Fichiers
 

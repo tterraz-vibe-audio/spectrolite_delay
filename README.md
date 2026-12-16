@@ -14,7 +14,7 @@ echoes while the highs dissolve into a reverb. With short times the delay no lon
 **Download**: [latest release](https://github.com/tterraz-vibe-audio/spectrolite_delay/releases/latest)
 (Windows installer, Windows and Linux archives, manuals).
 
-> **Status**: version 1.0.0, the first release. Not yet tried systematically in the various hosts;
+> **Status**: version 1.1.0 (1.0.0 + ducking). Not yet tried systematically in the various hosts;
 > factory presets set from test renders, not yet tuned by ear on music. Reports are welcome.
 
 ## Features
