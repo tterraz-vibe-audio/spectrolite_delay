@@ -34,7 +34,9 @@ LV2 Linux, GPL 3. Étude et décisions : `../ETUDE_DELAY_SPECTRAL.md` (S-D1 à S
   `doc/` (`pdflatex` ×3, intermédiaires ignorés). `README.md` en anglais pour GitHub (« in development, no release »).
 - **Dépôt GitHub privé** `tterraz-vibe-audio/spectrolite_delay` (`origin`, `master` suivi ; créé le 2026-12-16).
   Pas de topics ni de ligne sur la page de l'organisation tant qu'il est privé.
-- Reste : écoute et essai dans un hôte, préréglages à l'oreille, installateur, logo, numéro 1.0.0, release
+- **Logo** (2026-12-16) : `doc/logo/` (SVG, PNG 512, 256, 64), fait par `../logos/faire_logos.py` (carte des échos
+  de Rain down, liseré irisé) ; en tête du `README.md`.
+- Reste : écoute et essai dans un hôte, préréglages à l'oreille, installateur, numéro 1.0.0, release
   (dépôt public : accord).
 
 ## Fichiers
@@ -98,7 +100,8 @@ tempo (crans de 1/16), Long highs, Laser ; `pluck/` : les mêmes sur la phrase d
   réponse pendant qu'on glisse un point (jusqu'à 0,2 s à 30 s : à juger à l'oreille, sinon construction
   en plusieurs fils).
 - Vrai hôte aussi : faders (glisser, lien, automation de `mix` liée), vu-mètres.
-- Préréglages à l'oreille ; installateur, logo, version 1.0.0, dépôt public et release (accord).
+- Préréglages à l'oreille ; installateur, version 1.0.0, dépôt public et release (accord) ; aperçu social et ligne
+  de la page de l'organisation au passage en public.
 - Captures : version autonome Windows `make -j1 -C plugin jack BUILD_DIR_SUFFIX=-demo
   DPF_TARGET_DIR=../build-demo/bin` + variables MinGW de `build.sh` +
   `CXXFLAGS="-DSPECTROLITE_UI_DEMO=-1 -DSPECTROLITE_UI_DEMO_THEME=<0|1> -DSPECTROLITE_UI_DEMO_PRESET=<n>

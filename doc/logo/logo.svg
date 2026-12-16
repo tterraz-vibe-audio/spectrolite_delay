@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs>
+<radialGradient id="bg" cx="50%" cy="38%" r="75%">
+<stop offset="0" stop-color="#1f2a36"/><stop offset="1" stop-color="#0a0d11"/></radialGradient>
+<linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fff" stop-opacity="0.10"/><stop offset="0.5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+<feGaussianBlur stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="28"/></filter>
+<clipPath id="tile"><rect x="16" y="16" width="480" height="480" rx="104"/></clipPath>
+<linearGradient id="lab" gradientUnits="userSpaceOnUse" x1="0" y1="96" x2="0" y2="416">
+<stop offset="0" stop-color="#ecc660"/><stop offset="0.35" stop-color="#5abec8"/><stop offset="0.7" stop-color="#3a7ad0"/>
+<stop offset="1" stop-color="#8a64e6"/></linearGradient>
+<linearGradient id="labedge" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#ecc660"/><stop offset="0.45" stop-color="#5abec8"/><stop offset="1" stop-color="#8a64e6"/></linearGradient>
+</defs>
+<rect x="16" y="16" width="480" height="480" rx="104" fill="url(#bg)"/>
+<g clip-path="url(#tile)">
+<ellipse cx="250" cy="250" rx="210" ry="150" fill="#3a8ec0" opacity="0.30" filter="url(#soft)"/>
+<ellipse cx="170" cy="150" rx="120" ry="80" fill="#ecc660" opacity="0.10" filter="url(#soft)"/>
+<g filter="url(#glow)"><polyline points="124.0,96.0 124.4,104.0 125.0,112.0 125.6,120.0 126.3,128.0 127.0,136.0 127.8,144.0 128.6,152.0 129.5,160.0 130.4,168.0 131.2,176.0 132.2,184.0 133.1,192.0 134.1,200.0 135.0,208.0 136.0,216.0 137.0,224.0 138.1,232.0 139.1,240.0 140.2,248.0 141.2,256.0 142.3,264.0 143.4,272.0 144.5,280.0 145.7,288.0 146.8,296.0 147.9,304.0 149.1,312.0 150.3,320.0 151.4,328.0 152.6,336.0 153.8,344.0 155.0,352.0 156.2,360.0 157.5,368.0 158.7,376.0 159.9,384.0 161.2,392.0 162.5,400.0 163.7,408.0 165.0,416.0" fill="none" stroke="url(#lab)" stroke-width="7.0" stroke-linecap="round" stroke-linejoin="round" opacity="1.00"/><polyline points="148.0,96.0 148.8,104.0 149.9,112.0 151.2,120.0 152.6,128.0 154.1,136.0 155.7,144.0 157.3,152.0 159.0,160.0 160.7,168.0 162.5,176.0 164.3,184.0 166.2,192.0 168.1,200.0 170.1,208.0 172.1,216.0 174.1,224.0 176.1,232.0 178.2,240.0 180.3,248.0 182.5,256.0 184.6,264.0 186.8,272.0 189.1,280.0 191.3,288.0 193.6,296.0 195.9,304.0 198.2,312.0 200.5,320.0 202.9,328.0 205.2,336.0 207.6,344.0 210.0,352.0 212.5,360.0 214.9,368.0 217.4,376.0 219.9,384.0 222.4,392.0 224.9,400.0 227.4,408.0 230.0,416.0" fill="none" stroke="url(#lab)" stroke-width="6.3" stroke-linecap="round" stroke-linejoin="round" opacity="0.86"/><polyline points="172.0,96.0 173.2,104.0 174.9,112.0 176.8,120.0 178.9,128.0 181.1,136.0 183.5,144.0 185.9,152.0 188.5,160.0 191.1,168.0 193.7,176.0 196.5,184.0 199.3,192.0 202.2,200.0 205.1,208.0 208.1,216.0 211.1,224.0 214.2,232.0 217.3,240.0 220.5,248.0 223.7,256.0 227.0,264.0 230.3,272.0 233.6,280.0 237.0,288.0 240.4,296.0 243.8,304.0 247.3,312.0 250.8,320.0 254.3,328.0 257.8,336.0 261.4,344.0 265.1,352.0 268.7,360.0 272.4,368.0 276.1,376.0 279.8,384.0 283.6,392.0 287.4,400.0 291.2,408.0 295.0,416.0" fill="none" stroke="url(#lab)" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.74"/><polyline points="196.0,96.0 197.6,104.0 199.9,112.0 202.4,120.0 205.2,128.0 208.2,136.0 211.3,144.0 214.6,152.0 217.9,160.0 221.4,168.0 225.0,176.0 228.7,184.0 232.4,192.0 236.2,200.0 240.1,208.0 244.1,216.0 248.2,224.0 252.3,232.0 256.4,240.0 260.7,248.0 265.0,256.0 269.3,264.0 273.7,272.0 278.1,280.0 282.6,288.0 287.1,296.0 291.7,304.0 296.3,312.0 301.0,320.0 305.7,328.0 310.5,336.0 315.3,344.0 320.1,352.0 324.9,360.0 329.8,368.0 334.8,376.0 339.8,384.0 344.8,392.0 349.8,400.0 354.9,408.0 360.0,416.0" fill="none" stroke="url(#lab)" stroke-width="4.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.64"/><polyline points="220.0,96.0 222.0,104.0 224.8,112.0 228.0,120.0 231.5,128.0 235.2,136.0 239.1,144.0 243.2,152.0 247.4,160.0 251.8,168.0 256.2,176.0 260.8,184.0 265.5,192.0 270.3,200.0 275.2,208.0 280.2,216.0 285.2,224.0 290.3,232.0 295.6,240.0 300.8,248.0 306.2,256.0 311.6,264.0 317.1,272.0 322.6,280.0 328.3,288.0 333.9,296.0 339.6,304.0 345.4,312.0 351.3,320.0 357.1,328.0 363.1,336.0 369.1,344.0 375.1,352.0 381.2,360.0 387.3,368.0 393.5,376.0 399.7,384.0 406.0,392.0 412.3,400.0 418.6,408.0 425.0,416.0" fill="none" stroke="url(#lab)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/></g>
+<rect x="97.5" y="96" width="5" height="320" rx="2.5" fill="#e1f6ff" filter="url(#glow)"/>
+</g>
+<rect x="16" y="16" width="480" height="480" rx="104" fill="url(#sheen)"/>
+<rect x="19" y="19" width="474" height="474" rx="101" fill="none" stroke="url(#labedge)" stroke-opacity="0.55" stroke-width="5"/>
+</svg>

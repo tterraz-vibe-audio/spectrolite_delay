@@ -1,3 +1,5 @@
+<p align="center"><img src="doc/logo/logo_256.png" width="128" alt="Spectrolite Delay logo"></p>
+
 # Spectrolite Delay
 
 A **spectral delay** for VST3, CLAP and LV2: the **time**, the **feedback** and the **level** of the
