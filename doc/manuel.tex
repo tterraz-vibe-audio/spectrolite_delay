@@ -33,7 +33,7 @@
 
 \title{\textsf{\textbf{SPECTRO}}\textcolor{schiller}{\textsf{\textbf{LITE}}}~\textsf{DELAY}\\[4pt]
 \large Délai spectral --- manuel d'utilisation et description de l'algorithme}
-\author{Version 1.1.0}
+\author{Version 1.2.0}
 \date{}
 
 \begin{document}
@@ -67,7 +67,9 @@ Cinq courbes sur l'axe des fréquences (20\,Hz à 20\,kHz, échelle logarithmiqu
 \item \ctl{PAN} : la place des échos de chaque fréquence entre gauche et droite (avec \ctl{PAN CURVE}) ; avec \ctl{PING-PONG}, la largeur du ping-pong.
 \end{itemize}
 L'écho $n$ ($n = 0, 1, \ldots$) de la fréquence $f$ arrive à $(n+1)\,\tau(f)$, au niveau
-$a(f)\,g(f)^n$ ($\tau$ : DELAY, $g$ : FEEDBACK, $a$ : LEVEL). Le délai est calculé en une seule
+$a(f)\,g(f)^n$ ($\tau$ : DELAY, $g$ : FEEDBACK, $a$ : LEVEL) ; la section \ctl{PATTERN} peut
+plier cette série régulière (premier écho à 0, swing, balle qui rebondit, échos qui montent). Le
+délai est calculé en une seule
 réponse impulsionnelle, jouée par convolution (section~\ref{sec:algo}) : tout ce qui est dessiné
 est entendu exactement, sans filtres en série ni artefacts de balayage. Les graves peuvent ainsi
 garder des échos nets pendant que les aigus se dissolvent en réverbération, ou les aigus partir à
@@ -110,11 +112,13 @@ comme effet (\emph{Fx|Delay}), en stéréo.
 % ==============================================================================================
 \section{L'interface}
 
-La fenêtre (figure de couverture) se redimensionne en gardant ses proportions. Elle a cinq
-sections numérotées : \ctl{1 CURVES}, les courbes ; \ctl{2 TIME}, l'échelle des retards ;
-\ctl{3 TONE \& WIDTH}, le timbre et la stéréo du délai ; \ctl{4 DUCKING}, le délai baissé pendant
-que l'on joue ; \ctl{5 MIX}, le mélange, la sortie et les vu-mètres. En bas à gauche, la carte des échos (\ctl{ECHOES}) et la longueur de la réponse
-(\ctl{RESPONSE}). Chaque commande a une bulle d'aide (en anglais).
+La fenêtre (figure de couverture, 1400 $\times$ 760 points) se redimensionne en gardant ses
+proportions. Elle a six sections numérotées, dans l'ordre du signal (petites flèches) : en haut
+\ctl{1 CURVES}, les courbes ; \ctl{2 TIME}, l'échelle des retards ; \ctl{3 TONE \& STEREO}, le
+timbre et la stéréo du délai ; en bas \ctl{4 PATTERN}, le rythme des échos ; puis la carte des
+échos (\ctl{ECHOES}) avec la longueur de la réponse (\ctl{RESPONSE}) ; \ctl{5 DUCKING}, le délai
+baissé pendant que l'on joue ; \ctl{6 MIX}, le mélange, la sortie et les vu-mètres. Chaque
+commande a une bulle d'aide (en anglais).
 
 \subsection{En-tête}
 \begin{itemize}
@@ -126,7 +130,7 @@ que l'on joue ; \ctl{5 MIX}, le mélange, la sortie et les vu-mètres. En bas à
 \item \ctl{SCHILLER | FROST} : thème sombre (les reflets de la labradorite) ou clair, gardé pour
   toutes les instances.
 \item \ctl{RANDOM} : tire au hasard les cinq courbes et tous les réglages sauf \ctl{TEMPO},
-  \ctl{OUTPUT}, la chaîne de \ctl{MIX}, le ducking et le contournement. Pour revenir en arrière, copiez d'abord vers l'autre jeu
+  \ctl{OUTPUT}, la chaîne de \ctl{MIX}, la section \ctl{PATTERN}, le ducking et le contournement. Pour revenir en arrière, copiez d'abord vers l'autre jeu
   (\ctl{A>B}).
 \item \ctl{ACTIVE} / \ctl{BYPASSED} : contourne l'effet (fondu de 10\,ms, sans clic ; le signal
   garde la latence, section~\ref{sec:fichiers}).
@@ -156,7 +160,7 @@ entendus, et la durée de ses échos
 \begin{itemize}
 \item \ctl{ECHOES} : chaque écho, le temps de gauche à droite et la fréquence de bas en haut
   (20\,Hz à 20\,kHz). Le premier écho de chaque fréquence est à son retard, les suivants au
-  double, au triple\ldots{} (après \ctl{PRE-DELAY}) ; la couleur donne le niveau, jusqu'à $-48$\dB. Une courbe DELAY en
+  double, au triple\ldots{} (après \ctl{PRE-DELAY} ; déplacés par la section \ctl{PATTERN}) ; la couleur donne le niveau, jusqu'à $-48$\dB. Une courbe DELAY en
   pente fait des lignes obliques : des \emph{chirps}, glissements de fréquence. Avec
   \ctl{DIFFUSION}, chaque écho garde sa part nette et la part diffuse forme un voile qui le suit
   (figure~\ref{fig:diffusion}).
@@ -193,7 +197,8 @@ Réglage & Plage & Défaut & Rôle \\
 \ctl{BEATS} & 1/4, 1/2, 1, 2, 4, 8, 16 & 4 & haut de la courbe avec \ctl{SYNC}, en temps \\
 \ctl{GRID} & off, 1/32, 1/16T, 1/16, 1/8T, 1/8, 1/4 & 1/16 & pas des retards avec \ctl{SYNC} (T :
   triolet) \\
-\ctl{TEMPO} & 40 -- 240\,BPM & 120 & tempo avec \ctl{SYNC} quand l'hôte n'en donne pas \\
+\ctl{TEMPO} & 40 -- 240\,BPM & 120 & tempo avec \ctl{SYNC} quand l'hôte n'en donne pas (sinon
+  bloqué, il montre celui de l'hôte) \\
 \ctl{SMOOTH} & 0 -- 1 octave & 0 (off) & lissage des cinq courbes sur la fréquence \\
 \ctl{PRE-DELAY} & 0 -- 1\,s ; 0 -- 4 temps & off & attente avant tous les échos (avec \ctl{SYNC}
   en temps, arrondie au pas de \ctl{GRID}) \\
@@ -206,7 +211,8 @@ kick, un laser). Des temps longs font des échos.
 
 \paragraph{SYNC et GRID.} Avec \ctl{SYNC}, chaque retard est arrondi au pas de \ctl{GRID} : la
 courbe dessinée devient un escalier de subdivisions du tempo. Le tempo est celui de l'hôte s'il en
-donne un, sinon \ctl{TEMPO} ; un changement de tempo de l'hôte refait la réponse. \ctl{GRID} off :
+donne un, sinon \ctl{TEMPO} ; un changement de tempo de l'hôte refait la réponse. Quand l'hôte
+donne son tempo, le bouton \ctl{TEMPO} pâlit, le montre et ne se règle plus. \ctl{GRID} off :
 retards continus, proportionnels au temps.
 
 \paragraph{SMOOTH.} Lisse les cinq courbes par une gaussienne dont l'écart type est donné en
@@ -226,7 +232,7 @@ temps, les médiums sur un demi, les aigus sur trois quarts. À gauche sans liss
 \paragraph{PRE-DELAY.} L'écho $n$ d'une fréquence arrive au pré-retard plus $(n+1)$ fois son
 retard. Un changement passe par un fondu de 20\,ms, sans refaire la réponse.
 
-\subsection{3 TONE \& WIDTH : le timbre et la stéréo du délai}
+\subsection{3 TONE \& STEREO : le timbre et la stéréo du délai}
 Ces réglages agissent sur le délai seul, avant le mélange.
 
 \medskip
@@ -237,14 +243,83 @@ Réglage & Plage & Défaut & Rôle \\
 \ctl{LOW CUT} & 20\,Hz (off) -- 1\,kHz & off & passe-haut sur le délai, 12\dB/octave \\
 \ctl{HIGH CUT} & 1\,kHz -- 20\,kHz (off) & off & passe-bas sur le délai, 12\dB/octave \\
 \ctl{WIDTH} & 0 -- 200\,\% & 100\,\% & largeur stéréo du délai : 0 mono, 200 côté doublé \\
-\ctl{PING-PONG} & off, on & off & entrée sommée en mono, échos tour à tour à gauche (le premier)
-  et à droite \\
 \ctl{PAN CURVE} & off, on & off & emploie la courbe \ctl{PAN} ; coupé : délai au centre, ou
   ping-pong classique \\
+\ctl{PING-PONG} & off, on & off & entrée sommée en mono, échos tour à tour à gauche (le premier)
+  et à droite \\
+\ctl{STEPS} & 2, 4, 6, 8, 12, 16 & 2 & avec \ctl{PING-PONG} : les échos balaient d'un côté à
+  l'autre et reviennent en autant d'échos \\
 \bottomrule
 \end{tabularx}
 
-\subsection{4 DUCKING : baisser le délai pendant que l'on joue}
+\medskip
+Les trois boutons de droite (\ctl{PAN}) placent les échos entre gauche et droite. Avec
+\ctl{STEPS}, l'écho $n$ est placé en $p\cos(2\pi n/\text{STEPS})$, $p$ étant la place donnée par la
+courbe \ctl{PAN} (ou L~100 sans \ctl{PAN CURVE}) : 2 est le ping-pong classique ; 4 va à gauche,
+au centre, à droite, au centre\ldots ; 16 balaie lentement. Sans \ctl{PING-PONG}, \ctl{STEPS} est
+pâle.
+
+\subsection{4 PATTERN : le rythme des échos}
+Sans ces réglages, les échos de chaque fréquence arrivent à intervalles réguliers et
+s'éteignent. \ctl{PATTERN} change cette série ; chaque bande garde son propre retard, si bien
+qu'une pluie ou un escalier du tempo garde sa forme. Les réglages sont coupés par défaut, et
+coupés, le délai est exactement celui de la version 1.1.0.
+
+\medskip
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Réglage & Plage & Défaut & Rôle \\
+\midrule
+\ctl{FIRST ECHO} & \ctl{AT 0}, off & off & premier écho à 0 au lieu du retard \\
+\ctl{BLUR} & \ctl{GROWS}, \ctl{CLEARS} & \ctl{GROWS} & sens de la courbe \ctl{DIFFUSION} \\
+\ctl{SWING} & 50 -- 75\,\% & 50\,\% (off) & un écho sur deux en retard \\
+\ctl{BOUNCE} & $-100$ -- $+100$\,\% & 0 (off) & chaque intervalle plus court (ou plus long) que
+  le précédent \\
+\ctl{SERIES} & \ctl{FALL}, \ctl{RISE} & \ctl{FALL} & échos qui s'éteignent, ou qui montent \\
+\bottomrule
+\end{tabularx}
+
+\paragraph{FIRST ECHO AT 0.} L'écho $n$ arrive à $n\,\tau$ au lieu de $(n+1)\,\tau$ : toute la série
+un cran plus tôt, niveaux inchangés. L'écho 0 est le son lui-même à travers la courbe \ctl{LEVEL} :
+avec le seul fader \ctl{DELAY}, la note tombe toujours sur le temps, colorée par la courbe, et ses
+échos suivent. Il vient après \ctl{PRE-DELAY}, est baissé par le ducking comme les autres échos, et
+il est à gauche avec \ctl{PING-PONG}.
+
+\paragraph{BLUR.} \ctl{GROWS} (par défaut) est la diffusion de la section~\ref{sec:courbes} : les
+premiers échos nets, les suivants fondus de plus en plus dans un voile. \ctl{CLEARS} va dans
+l'autre sens : les premiers échos flous (à peu près la valeur de la courbe), les suivants de plus
+en plus nets (à peu près son carré, son cube\ldots) : les échos sortent d'un voile. L'énergie de
+chaque écho est gardée dans les deux sens.
+
+\paragraph{SWING.} Les échos aux places impaires de la grille (le premier, ou avec \ctl{AT 0} le
+deuxième) arrivent en retard de $(2w - 1)$ fois l'intervalle, $w$ étant le swing : 50\,\% droit,
+66\,\% en triolets, 75\,\% pointé. Avec \ctl{SYNC}, un swing du tempo.
+
+\paragraph{BOUNCE.} Chaque intervalle entre deux échos vaut le précédent fois $2^{-b}$ ($b$ =
+\ctl{BOUNCE}) : au-dessus de 0, les échos se rapprochent de plus en plus, comme une balle qui
+rebondit et s'arrête ; en dessous, ils ralentissent. La réponse est alors sommée écho par écho
+(256 échos au plus, intervalles d'au moins 0,5\,ms) et se construit plus lentement : jusqu'à
+quelques secondes avec des retards très courts et un fort retour.
+
+\paragraph{SERIES.} \ctl{FALL} : les échos s'éteignent (\ctl{FEEDBACK}). \ctl{RISE} : la série
+retournée, les échos montent de $-60$\dB{} jusqu'au plus fort, puis plus rien ; autant d'échos que
+la bande la plus lente en met à perdre 60\dB{} (\ctl{FEEDBACK} règle la durée de la montée),
+toutes les bandes au plus fort sur le même écho.
+
+\medskip
+Sous la section, le motif en mots (« triplet swing, bouncing ball, stereo sweep »,
+figure~\ref{fig:motif}). La carte des échos et les valeurs sous la souris suivent le motif.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{schiller_pattern.png}
+\caption{\textsf{Ping-pong highs} avec \ctl{SWING} à 66\,\% (triolets), \ctl{BOUNCE} à
+$+30$\,\% et \ctl{STEPS} 4 : sur la carte, un écho sur deux en retard et des intervalles de plus en
+plus courts.}
+\label{fig:motif}
+\end{figure}
+
+\subsection{5 DUCKING : baisser le délai pendant que l'on joue}
 Le délai baisse tant que le son sec dépasse un seuil, puis remonte dans les silences : les échos
 ne couvrent pas la phrase et se font entendre entre les notes. Même ducking que Tinplate.
 
@@ -268,7 +343,7 @@ la latence, comme le délai). Le vu-mètre \ctl{CUT} montre la baisse en cours (
 délai baisse : la réponse n'est pas refaite et les échos continuent derrière. \ctl{DUCK} à off : la
 sortie est exactement celle sans ducking.
 
-\subsection{5 MIX : le mélange et la sortie}
+\subsection{6 MIX : le mélange et la sortie}
 Trois faders, comme sur une table de mixage, et trois vu-mètres.
 
 \medskip
@@ -300,7 +375,7 @@ nouvelle valeur en 20\,ms, sans refaire la réponse. La dispersion réaligne les
 percussif et peut monter sa crête de plusieurs décibels (+5\dB{} sur un kick avec
 \textsf{Dispersion zap}) : baissez alors \ctl{OUTPUT}.
 
-\subsection{Les courbes}
+\subsection{Les courbes}\label{sec:courbes}
 
 \medskip
 \noindent\begin{tabularx}{\textwidth}{@{}llL@{}}
@@ -331,7 +406,8 @@ différent à gauche et à droite : la partie diffuse est large. À 30\,\%, les 
 nets et les suivants se dissolvent ; à 100\,\%, plus aucun écho n'est net et le délai devient une
 réverbération dont la couleur et la durée suivent les courbes (FEEDBACK et DELAY font le temps de
 réverbération de chaque fréquence). Le bruit est tiré une fois pour toutes : la même courbe donne
-toujours le même son.
+toujours le même son. \ctl{BLUR} (section~4) retourne le sens : les premiers échos flous, les
+suivants plus nets.
 
 \paragraph{PAN.} La courbe n'est entendue que si \ctl{PAN CURVE} est allumé (section~3) ; coupé,
 le délai est au centre, ou, avec \ctl{PING-PONG}, c'est le ping-pong classique. Sans
@@ -464,7 +540,9 @@ H(f) = \frac{A(f)\,e^{-j\varphi(f)}}{1 - g(f)\,e^{-j\varphi(f)}},
 \]
 où $A$ est le filtre à phase minimale de module $a$ (cepstre réel). Le retard de groupe de
 l'écho $n$ vaut exactement $(n+1)\,\tau(f)$ : chaque fréquence revient à son retard, et une courbe
-en pente donne des chirps. Étapes :
+en pente donne des chirps. Avec \ctl{AT 0}, $H$ perd son premier facteur $e^{-j\varphi}$ (écho
+$n$ à $n\,\tau$) ; \ctl{SWING}, \ctl{RISE} et \ctl{STEPS} sont sommés exactement par classes
+d'échos (séries géométriques), \ctl{BOUNCE} écho par écho. Étapes :
 \begin{enumerate}
 \item les courbes sont échantillonnées sur 1\,025 points de 20\,Hz à 20\,kHz, converties
   ($\tau = y \times \text{RANGE}$, arrondi au pas de \ctl{GRID} avec \ctl{SYNC} ; $g = 0{,}95\,y$ ;
@@ -485,7 +563,8 @@ en pente donne des chirps. Étapes :
   recouvrement de 75\,\%), différentes à gauche et à droite, et ajouté à la réponse.
 \end{enumerate}
 La réponse est calculée dans un fil à part, jamais dans le fil audio : 15\,ms pour une réponse de
-6\,s, 150 à 200\,ms pour 30\,s (environ 0,1\,s de plus avec la diffusion et le pan). La nouvelle réponse entre par un fondu ; pendant qu'on glisse un
+6\,s, 150 à 200\,ms pour 30\,s (environ 0,1\,s de plus avec la diffusion et le pan ; avec
+\ctl{BOUNCE}, 0,05 à 0,8\,s, jusqu'à quelques secondes au pire). La nouvelle réponse entre par un fondu ; pendant qu'on glisse un
 point, le son suit donc avec ce délai.
 
 % ==============================================================================================
@@ -516,8 +595,9 @@ point, le son suit donc avec ce délai.
 \section{Fichiers, projets et compatibilité}\label{sec:fichiers}
 \begin{itemize}
 \item Le projet de votre logiciel de musique garde les réglages, les cinq courbes et le jeu A/B
-  inactif. Un projet de la version 1.0.0 se rouvre tel quel, ducking coupé (les réglages du
-  ducking sont placés après ceux de la 1.0.0, qui gardent leur rang pour l'automation).
+  inactif. Un projet de la version 1.0.0 ou 1.1.0 se rouvre tel quel, nouveaux réglages coupés
+  (le ducking, puis \ctl{PATTERN}, sont placés après les réglages de la 1.0.0, qui gardent leur
+  rang pour l'automation).
 \item Préférence de l'ordinateur (thème), dans le fichier
   \begin{itemize}
   \item sous Windows : \texttt{\%APPDATA\%\textbackslash Spectrolite\textbackslash spectrolite.conf} ;
@@ -535,7 +615,10 @@ point, le son suit donc avec ce délai.
 \begin{itemize}
 \item Les préréglages d'usine ne sont pas encore réglés à l'oreille.
 \item Pendant qu'on glisse un point sur une longue réponse (20 à 30\,s), le son suit avec 0,1 à
-  0,2\,s de retard.
+  0,2\,s de retard ; avec \ctl{BOUNCE}, jusqu'à quelques secondes avec des retards très courts et
+  un fort retour.
+\item La diffusion travaille sur des trames de 21\,ms : sous environ 20\,ms de retard, la partie
+  diffuse mêle les échos.
 \end{itemize}
 
 % ==============================================================================================

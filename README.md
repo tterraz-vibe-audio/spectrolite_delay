@@ -14,7 +14,8 @@ echoes while the highs dissolve into a reverb. With short times the delay no lon
 **Download**: [latest release](https://github.com/tterraz-vibe-audio/spectrolite_delay/releases/latest)
 (Windows installer, Windows and Linux archives, manuals).
 
-> **Status**: version 1.1.0 (1.0.0 + ducking). Not yet tried systematically in the various hosts;
+> **Status**: version 1.2.0 (patterns of the echoes, first echo at 0, blur that clears, ping-pong
+> sweeps, a wider window). Not yet tried systematically in the various hosts;
 > factory presets set from test renders, not yet tuned by ear on music. Reports are welcome.
 
 ## Features
@@ -23,6 +24,11 @@ echoes while the highs dissolve into a reverb. With short times the delay no lon
   **DELAY** (first echo of each frequency), **FEEDBACK** (0-95 %), **LEVEL** (-60 to +6 dB, or silent),
   **DIFFUSION** (0-100 %), **PAN** (L 100 - R 100).
   Echo *n* of frequency *f* comes at (*n* + 1) τ(*f*), at the level *a*(*f*) *g*(*f*)ⁿ.
+- **Pattern** of the echoes, each band at its own delay: **first echo at 0** (the whole series one
+  step earlier: the note lands on the beat, coloured by the level curve), **swing** (50-75 %, every
+  other echo late), **bounce** (each interval shorter than the last, a bouncing ball, or longer),
+  **series** that fall or **rise** (the echoes grow from -60 dB to the loudest, then nothing), and
+  **blur** that grows (the default) or clears (the first echoes in a haze, the next ones clearer).
 - **Diffusion**: echo *n* keeps the part (1 − *d*)ⁿ⁺¹ of its energy clean, the rest turns into a
   wash of noise that follows it, decorrelated between left and right, energy kept: from clean echoes
   that dissolve to a full spectral reverb whose colour and length follow the curves.
@@ -34,9 +40,9 @@ echoes while the highs dissolve into a reverb. With short times the delay no lon
   what you hear, without filter banks or sweeping artefacts. Sloping curves make chirps.
 - **Time**: **Range** (10 ms - 4 s) or, with **Sync**, **Beats** of the host's tempo rounded to a
   **Grid** (1/32 to 1/4, triplets); **Smooth** over the frequency (0-1 octave); **Pre-delay** (up to
-  1 s or 4 beats).
-- **Tone & width** of the delay: low cut, high cut, width, **ping-pong** (even echoes left, odd
-  echoes right).
+  1 s or 4 beats). With a host tempo, the Tempo knob shows it and is locked.
+- **Tone & stereo** of the delay: low cut, high cut, width, **ping-pong** (even echoes left, odd
+  echoes right) and its **steps** (2 to 16: the echoes sweep from one side to the other and back).
 - **Ducking** (as in Tinplate): the delay goes down while the dry signal plays over a threshold and
   comes back in the gaps (depth up to 30 dB, threshold, attack, release, a meter of the cut).
 - **Mix**: **Dry**, **Delay** and **Output** faders; Dry and Delay linked as one equal-power mix
@@ -48,6 +54,8 @@ echoes while the highs dissolve into a reverb. With short times the delay no lon
   light (Frost) themes, tooltips everywhere, keyboard entry of values, resizable window.
 
 ![Frost theme, Tempo bands preset, level curve](doc/captures/frost_bands.png)
+
+![Ping-pong highs preset with a pattern: triplet swing, bounce, ping-pong in 4 steps](doc/captures/schiller_pattern.png)
 
 ![Clean bass, washed highs preset: diffusion curve, clean echoes in the lows, a haze in the highs](doc/captures/schiller_washed.png)
 
@@ -93,13 +101,14 @@ for m in manual manuel; do pdflatex $m.tex && pdflatex $m.tex && pdflatex $m.tex
 
 ## Tests
 
-`tests/test_ir.cpp` (220 checks), built twice (strict, and with the plugin's `-O3 -ffast-math`):
+`tests/test_ir.cpp` (375 checks), built twice (strict, and with the plugin's `-O3 -ffast-math`):
 pure delay, echoes *a gⁿ*, group delay measured against the curve, Sync, minimum phase of the
 level, cut at 30 s without wrap-around, pre-delay, ping-pong, look-ahead, diffusion (energy of
 each octave kept, left and right unrelated, the same every time), pan (balance law, no pre-echo,
-mirrored ping-pong), convolver. Also
+mirrored ping-pong), first echo at 0, blur that clears, patterns (swing, rise, ping-pong steps
+against an echo-by-echo sum), convolver. Also
 `tests/test_prefs.cpp` and `tests/test_user_presets.cpp`; an end-to-end check plays the CLAP plugin
-in a minimal host and compares its output to the computed response (`tools/clap_check.cpp`, 16
+in a minimal host and compares its output to the computed response (`tools/clap_check.cpp`, 24
 cases). Steinberg's VST3 validator passes 47/47 on the Linux and Windows builds.
 
 ## Licence

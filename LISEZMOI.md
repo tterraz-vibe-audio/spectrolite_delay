@@ -144,10 +144,27 @@ V2 au § 10).
   (10 réponses) ; validateur 47/47 Linux et Windows ; captures `build/captures/pattern.png`, `rise.png`. Rendus
   `build/ecoute/v6_patterns/` (lead, pluck : 1 droit, 2 swing 66 %, 3 BOUNCE +40 %, 4 BOUNCE −40 %, 5 RISE, 6 RISE
   + AT 0 + swing, 7 ping-pong STEPS 8, 8 idem, courbe PAN aux aigus).
+- **Fenêtre 1400 × 760** (2026-12-18, non commité ; choix de l'utilisateur sur captures 1200 et 1400) : rangée du
+  bas **4 PATTERN** (FIRST ECHO AT 0, BLUR ; SWING, BOUNCE ; SERIES ; texte du motif) | ECHOES (carte seule,
+  550 × 200 au lieu de 530 × 140) | **5 DUCKING** (190 px de large au lieu de 220) | **6 MIX** ; STEPS reste sous
+  PING-PONG ; TIME, TONE & STEREO et l'en-tête décalés de 200 px (`kDX`), courbes 876 px de large ; flèches du
+  signal 2 → 3 (vers le bas) et PATTERN → ECHOES → DUCKING → MIX. Positions du bas calculées depuis la droite
+  (`kMixX`, `kDuckX`) et la gauche (`kPatX`). `tools/capture_ui.sh` : taille `SIZE` (défaut 1400x760). Compilé
+  Linux et Windows sans avertissement, validateur VST3 Linux 47/47 ; essais `build/captures/essai_1400*.png`.
+  Section 3 renommée **TONE & STEREO**, étiquette du groupe PAN CURVE, PING-PONG, STEPS : **PAN** (au lieu de STEREO) ;
+  manuels et README aussi (PDF non recompilés).
+- **Release `v1.2.0`** (2026-12-18, demande de l'utilisateur : « continue jusqu'à la release ») : tout ce qui
+  précède depuis la 1.1.0 (TEMPO verrouillé, AT 0, BLUR, motifs, STEPS, fenêtre 1400 × 760, TONE & STEREO).
+  Numéro 1.2.0 (`getVersion`, `VERSION` de l'installateur, `\author` des manuels, README) ; manuels FR/EN mis à jour
+  (section 5.3 « 4 PATTERN », STEPS, TEMPO de l'hôte, compatibilité 1.0.0/1.1.0 ; 13 pages, recompilés avant
+  `makensis`) ; captures `doc/captures/` refaites à 1400 × 760 (+ `schiller_pattern.png`) ; version de capture :
+  souris ignorée avec `SPECTROLITE_UI_DEMO=-1` (pas de bulle). `build.sh` complet (tests 375, `clap_check` 24 cas,
+  sans avertissement), validateur 47/47 Linux et Windows, installateur sous Wine (préfixe neuf
+  `build/wine_inst120` : VST3, CLAP, manuels identiques, `DisplayVersion` 1.2.0, désinstallé proprement). Fichiers
+  `build/release/1.2.0/`, notes `build/release/notes-1.2.0.md` ; release `v1.1.0` retirée, étiquette gardée.
 - Reste : écoute (V2 et ducking, `build/ecoute/v3_ducking/` ; écho 0, `build/ecoute/v4_echo0/` ; CLEARS,
   `build/ecoute/v5_blur/` ; motifs, `build/ecoute/v6_patterns/`), essai dans un hôte (TEMPO verrouillé, AT 0, BLUR,
-  motifs), préréglages à l'oreille (un préréglage de motif ?), installateur sur un vrai Windows ; manuels FR/EN,
-  README, captures de `doc/` pour les ajouts.
+  motifs, fenêtre 1400 × 760), préréglages à l'oreille (un préréglage de motif ?), installateur sur un vrai Windows.
 
 ## Fichiers
 
@@ -222,4 +239,4 @@ tempo (crans de 1/16), Long highs, Laser ; `pluck/` : les mêmes sur la phrase d
   `CXXFLAGS="-DSPECTROLITE_UI_DEMO=-1 -DSPECTROLITE_UI_DEMO_THEME=<0|1> -DSPECTROLITE_UI_DEMO_PRESET=<n>
   -DSPECTROLITE_UI_DEMO_CURVE=<0-4> [-DSPECTROLITE_UI_DEMO_HOST=<BPM>] [-DSPECTROLITE_UI_DEMO_CLEARS]
   [-DSPECTROLITE_UI_DEMO_AT0] [-DSPECTROLITE_UI_DEMO_PATTERN] [-DSPECTROLITE_UI_DEMO_RISE]"`, puis `tools/capture_ui.sh build-demo/bin/spectrolite_delay.exe
-  build/captures/<nom>.png` (la fenêtre s'ouvre sur l'écran ; la bulle suit la vraie souris).
+  build/captures/<nom>.png` (la fenêtre s'ouvre sur l'écran ; avec `SPECTROLITE_UI_DEMO=-1`, la souris est ignorée : pas de bulle).

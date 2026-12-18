@@ -33,7 +33,7 @@
 
 \title{\textsf{\textbf{SPECTRO}}\textcolor{schiller}{\textsf{\textbf{LITE}}}~\textsf{DELAY}\\[4pt]
 \large Spectral delay --- user manual and description of the algorithm}
-\author{Version 1.1.0}
+\author{Version 1.2.0}
 \date{}
 
 \begin{document}
@@ -67,7 +67,8 @@ Five curves over the frequency axis (20\,Hz to 20\,kHz, logarithmic scale) decid
 \item \ctl{PAN}: where the echoes of each frequency sit between left and right (with \ctl{PAN CURVE}); with \ctl{PING-PONG}, the width of the ping-pong.
 \end{itemize}
 Echo $n$ ($n = 0, 1, \ldots$) of frequency $f$ comes at $(n+1)\,\tau(f)$, at the level
-$a(f)\,g(f)^n$ ($\tau$: DELAY, $g$: FEEDBACK, $a$: LEVEL). The delay is computed as one impulse
+$a(f)\,g(f)^n$ ($\tau$: DELAY, $g$: FEEDBACK, $a$: LEVEL); the section \ctl{PATTERN} can bend this
+regular series (first echo at 0, swing, bouncing ball, echoes that rise). The delay is computed as one impulse
 response, played by convolution (section~\ref{sec:algo}): everything drawn is heard exactly,
 without filters in series or sweeping artefacts. The lows can thus keep clean echoes while the
 highs dissolve into a reverb, or the highs move to the right while the lows stay in the centre.
@@ -109,12 +110,13 @@ Then rescan the plugins in your music software: Spectrolite Delay shows up as an
 % ==============================================================================================
 \section{The interface}
 
-The window (cover figure) can be resized and keeps its proportions. It has five numbered
-sections: \ctl{1 CURVES}, the curves; \ctl{2 TIME}, the scale of the delays; \ctl{3 TONE \&
-WIDTH}, the tone and stereo of the delay; \ctl{4 DUCKING}, the delay lowered while you play;
-\ctl{5 MIX}, the mix, the output and the meters. At the
-bottom left, the map of the echoes (\ctl{ECHOES}) and the length of the response
-(\ctl{RESPONSE}). Every control has a tooltip.
+The window (cover figure, 1400 $\times$ 760 points) can be resized and keeps its proportions. It
+has six numbered sections, in the order of the signal (small arrows): at the top \ctl{1 CURVES},
+the curves; \ctl{2 TIME}, the scale of the delays; \ctl{3 TONE \& STEREO}, the tone and stereo of
+the delay; at the bottom \ctl{4 PATTERN}, the rhythm of the echoes; then the map of the echoes
+(\ctl{ECHOES}) with the length of the response (\ctl{RESPONSE}); \ctl{5 DUCKING}, the delay
+lowered while you play; \ctl{6 MIX}, the mix, the output and the meters. Every control has a
+tooltip.
 
 \subsection{Header}
 \begin{itemize}
@@ -126,7 +128,7 @@ bottom left, the map of the echoes (\ctl{ECHOES}) and the length of the response
 \item \ctl{SCHILLER | FROST}: dark theme (the play of colours of labradorite) or light theme,
   kept for all instances.
 \item \ctl{RANDOM}: draws the five curves and every setting at random, except \ctl{TEMPO},
-  \ctl{OUTPUT}, the chain of \ctl{MIX}, the ducking and the bypass. To come back, first copy to the other set
+  \ctl{OUTPUT}, the chain of \ctl{MIX}, the section \ctl{PATTERN}, the ducking and the bypass. To come back, first copy to the other set
   (\ctl{A>B}).
 \item \ctl{ACTIVE} / \ctl{BYPASSED}: bypasses the effect (10\,ms crossfade, no click; the signal
   keeps the latency, section~\ref{sec:files}).
@@ -155,7 +157,7 @@ its echoes last (down to $-60$\dB). Every change builds the response again, hear
 \begin{itemize}
 \item \ctl{ECHOES}: every echo, time from left to right and frequency from bottom to top
   (20\,Hz to 20\,kHz). The first echo of each frequency is at its delay, the next ones at twice,
-  three times\ldots{} (after \ctl{PRE-DELAY}); the colour gives the level, down to $-48$\dB. A
+  three times\ldots{} (after \ctl{PRE-DELAY}; moved by the section \ctl{PATTERN}); the colour gives the level, down to $-48$\dB. A
   sloping DELAY curve makes oblique lines: \emph{chirps}, glides in frequency. With
   \ctl{DIFFUSION}, each echo keeps its clean part and the diffuse part makes a haze that follows
   it (figure~\ref{fig:diffusion}).
@@ -191,7 +193,8 @@ Setting & Range & Default & Role \\
 \ctl{BEATS} & 1/4, 1/2, 1, 2, 4, 8, 16 & 4 & top of the curve with \ctl{SYNC}, in beats \\
 \ctl{GRID} & off, 1/32, 1/16T, 1/16, 1/8T, 1/8, 1/4 & 1/16 & step of the delays with \ctl{SYNC}
   (T: triplet) \\
-\ctl{TEMPO} & 40 -- 240\,BPM & 120 & tempo with \ctl{SYNC} when the host gives none \\
+\ctl{TEMPO} & 40 -- 240\,BPM & 120 & tempo with \ctl{SYNC} when the host gives none (else
+  locked, it shows the host's) \\
 \ctl{SMOOTH} & 0 -- 1 octave & 0 (off) & smoothing of the five curves over the frequency \\
 \ctl{PRE-DELAY} & 0 -- 1\,s; 0 -- 4 beats & off & wait before all the echoes (with \ctl{SYNC} in
   beats, rounded to the step of \ctl{GRID}) \\
@@ -204,7 +207,8 @@ a laser). Long times make echoes.
 
 \paragraph{SYNC and GRID.} With \ctl{SYNC}, each delay is rounded to the step of \ctl{GRID}: the
 curve drawn becomes a staircase of subdivisions of the tempo. The tempo is that of the host if it
-gives one, otherwise \ctl{TEMPO}; a change of the host's tempo builds the response again.
+gives one, otherwise \ctl{TEMPO}; a change of the host's tempo builds the response again. When
+the host gives its tempo, the \ctl{TEMPO} knob turns pale, shows it and can no longer be set.
 \ctl{GRID} off: continuous delays, proportional to the beat.
 
 \paragraph{SMOOTH.} Smooths the five curves with a Gaussian whose standard deviation is given in
@@ -223,7 +227,7 @@ beat, mids on a half, highs on three quarters. Left without smoothing, right wit
 \paragraph{PRE-DELAY.} Echo $n$ of a frequency comes at the pre-delay plus $(n+1)$ times its
 delay. A change goes through a 20\,ms crossfade, without building the response again.
 
-\subsection{3 TONE \& WIDTH: tone and stereo of the delay}
+\subsection{3 TONE \& STEREO: tone and stereo of the delay}
 These settings act on the delay alone, before the mix.
 
 \medskip
@@ -234,14 +238,82 @@ Setting & Range & Default & Role \\
 \ctl{LOW CUT} & 20\,Hz (off) -- 1\,kHz & off & high-pass on the delay, 12\dB/octave \\
 \ctl{HIGH CUT} & 1\,kHz -- 20\,kHz (off) & off & low-pass on the delay, 12\dB/octave \\
 \ctl{WIDTH} & 0 -- 200\,\% & 100\,\% & stereo width of the delay: 0 mono, 200 side doubled \\
-\ctl{PING-PONG} & off, on & off & input summed to mono, echoes alternately left (the first) and
-  right \\
 \ctl{PAN CURVE} & off, on & off & uses the \ctl{PAN} curve; off: delay in the centre, or the
   classic ping-pong \\
+\ctl{PING-PONG} & off, on & off & input summed to mono, echoes alternately left (the first) and
+  right \\
+\ctl{STEPS} & 2, 4, 6, 8, 12, 16 & 2 & with \ctl{PING-PONG}: the echoes sweep from one side to
+  the other and back over this many echoes \\
 \bottomrule
 \end{tabularx}
 
-\subsection{4 DUCKING: lowering the delay while you play}
+\medskip
+The three buttons on the right (\ctl{PAN}) place the echoes between left and right. With
+\ctl{STEPS}, echo $n$ sits at $p\cos(2\pi n/\text{STEPS})$, $p$ being the place given by the
+\ctl{PAN} curve (or L~100 without \ctl{PAN CURVE}): 2 is the classic ping-pong; 4 goes left,
+centre, right, centre\ldots; 16 sweeps slowly. Without \ctl{PING-PONG}, \ctl{STEPS} is pale.
+
+\subsection{4 PATTERN: the rhythm of the echoes}
+Without these settings, the echoes of each frequency come at regular intervals and fade away.
+\ctl{PATTERN} changes this series; each band keeps its own delay, so a rain or a staircase of the
+tempo keeps its shape. The settings are off by default, and off the delay is exactly that of
+version 1.1.0.
+
+\medskip
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Setting & Range & Default & Role \\
+\midrule
+\ctl{FIRST ECHO} & \ctl{AT 0}, off & off & the first echo at 0 instead of at the delay \\
+\ctl{BLUR} & \ctl{GROWS}, \ctl{CLEARS} & \ctl{GROWS} & direction of the \ctl{DIFFUSION} curve \\
+\ctl{SWING} & 50 -- 75\,\% & 50\,\% (off) & every other echo late \\
+\ctl{BOUNCE} & $-100$ -- $+100$\,\% & 0 (off) & each interval shorter (or longer) than the last \\
+\ctl{SERIES} & \ctl{FALL}, \ctl{RISE} & \ctl{FALL} & echoes that fade away, or rise \\
+\bottomrule
+\end{tabularx}
+
+\paragraph{FIRST ECHO AT 0.} Echo $n$ comes at $n\,\tau$ instead of $(n+1)\,\tau$: the whole series
+one step earlier, levels unchanged. Echo 0 is the sound itself through the \ctl{LEVEL} curve: with
+the \ctl{DELAY} fader alone, the note still lands on the beat, coloured by the curve, and its
+echoes follow. It comes after \ctl{PRE-DELAY}, is ducked like the other echoes, and is on the left
+with \ctl{PING-PONG}.
+
+\paragraph{BLUR.} \ctl{GROWS} (the default) is the diffusion of section~\ref{sec:curves}: the
+first echoes clean, the next ones melting more and more into a haze. \ctl{CLEARS} goes the other
+way: the first echoes blurred (about the value of the curve), the next ones clearer and clearer
+(about its square, its cube\ldots): the echoes come out of a haze. The energy of each echo is kept
+in both directions.
+
+\paragraph{SWING.} The echoes at the odd places of the grid (the first, or with \ctl{AT 0} the
+second) come late by $(2w - 1)$ times the interval, $w$ being the swing: 50\,\% straight, 66\,\%
+triplets, 75\,\% dotted. With \ctl{SYNC}, a swing of the tempo.
+
+\paragraph{BOUNCE.} Each interval between two echoes is the previous one times $2^{-b}$ ($b$ =
+\ctl{BOUNCE}): above 0 the echoes come closer and closer, like a bouncing ball that stops; below 0
+they slow down. The response is then summed echo by echo (256 echoes at most, intervals of
+0.5\,ms at least) and is built more slowly: up to a few seconds with very short delays and a high
+feedback.
+
+\paragraph{SERIES.} \ctl{FALL}: the echoes fade away (\ctl{FEEDBACK}). \ctl{RISE}: the series the
+other way round, the echoes rise from $-60$\dB{} to the loudest, then nothing; as many echoes as
+the slowest band takes to fall by 60\dB{} (\ctl{FEEDBACK} sets how long the rise lasts), all
+bands at their loudest on the same echo.
+
+\medskip
+Under the section, the pattern in words (``triplet swing, bouncing ball, stereo sweep'',
+figure~\ref{fig:pattern}). The map of the echoes and the values under the mouse follow the
+pattern.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{schiller_pattern.png}
+\caption{\textsf{Ping-pong highs} with \ctl{SWING} at 66\,\% (triplets), \ctl{BOUNCE} at
+$+30$\,\% and \ctl{STEPS} 4: on the map, every other echo late and the intervals shorter and
+shorter.}
+\label{fig:pattern}
+\end{figure}
+
+\subsection{5 DUCKING: lowering the delay while you play}
 The delay goes down while the dry signal is over a threshold, and comes back up in the gaps: the
 echoes do not cover the phrase and are heard between the notes. The same ducking as Tinplate.
 
@@ -265,7 +337,7 @@ delay). The \ctl{CUT} meter shows the cut now (0 to 30\dB). Only the delay is lo
 is not rebuilt and the echoes go on behind. \ctl{DUCK} off: the output is exactly that without
 ducking.
 
-\subsection{5 MIX: mix and output}
+\subsection{6 MIX: mix and output}
 Three faders, as on a mixing desk, and three meters.
 
 \medskip
@@ -296,7 +368,7 @@ Levels, mix, \ctl{OUTPUT}, \ctl{LOW CUT}, \ctl{HIGH CUT} and \ctl{WIDTH} reach t
 and can raise its peak by several decibels (+5\dB{} on a kick with \textsf{Dispersion zap}): then
 lower \ctl{OUTPUT}.
 
-\subsection{The curves}
+\subsection{The curves}\label{sec:curves}
 
 \medskip
 \noindent\begin{tabularx}{\textwidth}{@{}llL@{}}
@@ -327,6 +399,7 @@ differs between left and right: the diffuse part is wide. At 30\,\%, the first e
 and the next ones dissolve; at 100\,\%, no echo is clean any more and the delay becomes a reverb
 whose colour and length follow the curves (FEEDBACK and DELAY make the reverb time of each
 frequency). The noise is drawn once and for all: the same curve always gives the same sound.
+\ctl{BLUR} (section~4) turns the direction around: the first echoes blurred, the next ones clearer.
 
 \paragraph{PAN.} The curve is heard only when \ctl{PAN CURVE} is on (section~3); off, the delay is
 in the centre or, with \ctl{PING-PONG}, the ping-pong is the classic one. Without \ctl{PING-PONG},
@@ -457,7 +530,9 @@ H(f) = \frac{A(f)\,e^{-j\varphi(f)}}{1 - g(f)\,e^{-j\varphi(f)}},
 \]
 where $A$ is the minimum-phase filter of magnitude $a$ (real cepstrum). The group delay of echo
 $n$ is exactly $(n+1)\,\tau(f)$: each frequency comes back at its delay, and a sloping curve gives
-chirps. Steps:
+chirps. With \ctl{AT 0}, $H$ loses its first factor $e^{-j\varphi}$ (echo $n$ at $n\,\tau$);
+\ctl{SWING}, \ctl{RISE} and \ctl{STEPS} are summed exactly by classes of echoes (geometric series),
+\ctl{BOUNCE} echo by echo. Steps:
 \begin{enumerate}
 \item the curves are sampled on 1\,025 points from 20\,Hz to 20\,kHz, converted
   ($\tau = y \times \text{RANGE}$, rounded to the step of \ctl{GRID} with \ctl{SYNC};
@@ -478,7 +553,8 @@ chirps. Steps:
   different on the left and on the right, and added to the response.
 \end{enumerate}
 The response is computed in a separate thread, never in the audio thread: 15\,ms for a 6\,s
-response, 150 to 200\,ms for 30\,s (about 0.1\,s more with diffusion and pan). The new response comes in through a crossfade; while you drag a
+response, 150 to 200\,ms for 30\,s (about 0.1\,s more with diffusion and pan; with \ctl{BOUNCE},
+0.05 to 0.8\,s, up to a few seconds in the worst cases). The new response comes in through a crossfade; while you drag a
 point, the sound therefore follows with this delay.
 
 % ==============================================================================================
@@ -509,8 +585,9 @@ point, the sound therefore follows with this delay.
 \section{Files, projects and compatibility}\label{sec:files}
 \begin{itemize}
 \item The project of your music software keeps the settings, the five curves and the inactive
-  A/B set. A project of version 1.0.0 opens as it was, ducking off (the settings of the ducking
-  come after those of 1.0.0, which keep their place for the automation).
+  A/B set. A project of version 1.0.0 or 1.1.0 opens as it was, the new settings off (the
+  ducking, then \ctl{PATTERN}, come after the settings of 1.0.0, which keep their place for the
+  automation).
 \item Preference of the computer (theme), in the file
   \begin{itemize}
   \item on Windows: \texttt{\%APPDATA\%\textbackslash Spectrolite\textbackslash spectrolite.conf};
@@ -528,7 +605,9 @@ point, the sound therefore follows with this delay.
 \begin{itemize}
 \item The factory presets are not yet tuned by ear.
 \item While you drag a point on a long response (20 to 30\,s), the sound follows 0.1 to 0.2\,s
-  late.
+  late; with \ctl{BOUNCE}, up to a few seconds late with very short delays and a high feedback.
+\item The diffusion works on frames of 21\,ms: under about 20\,ms of delay, the diffuse part
+  blurs the echoes together.
 \end{itemize}
 
 % ==============================================================================================
