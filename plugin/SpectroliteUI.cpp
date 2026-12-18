@@ -16,10 +16,11 @@
  *     the presets and of the A / B sets.
  *   2 TIME: SYNC, RANGE (ms) or BEATS, GRID, TEMPO (Sync without host tempo), SMOOTH.
  *   3 TONE & WIDTH: low cut, high cut, width of the delay, PING-PONG, PAN CURVE (the PAN curve used).
- *   below, ECHOES: the echoes (time against frequency: each echo n at (n + 1) tau(f), level
- *   a g^n, down to -48 dB, its diffuse part as a haze; an image made again only when the settings
- *   or the theme change), the
- *   length of the response over it.
+ *   below, ECHOES: the echoes (time against frequency: each echo n at (n + 1) tau(f), or n tau(f)
+ *   with AT 0, level a g^n, down to -48 dB, its diffuse part as a haze; an image made again only
+ *   when the settings or the theme change), the length of the response over it; FIRST ECHO AT 0
+ *   (after 1.1.0: the first echo at 0, after the pre-delay) and BLUR GROWS | CLEARS (direction of the
+ *   diffusion; after 1.1.0) under the scale.
  *   4 DUCKING (as in Tinplate; after 1.0.0): DUCK, THRESHOLD, ATTACK, RELEASE, meter CUT (the cut of
  *   the delay now).
  *   5 MIX (as in Tinplate): faders DRY, DELAY, OUTPUT, the link between DRY and DELAY (linked:
@@ -32,8 +33,8 @@
  * (SpectroliteUserPresets.hpp, curves included).
  * Two themes, Schiller (dark: the play of colours of labradorite) and Frost (light), switched in
  * the header; a preference of the user (SpectrolitePrefs.hpp), not saved with the project.
- * RANDOM: every setting but Bypass, Tempo, Output, Link and the ducking, and the five curves, drawn at
- * random.
+ * RANDOM: every setting but Bypass, Tempo, Output, Link, the ducking, Echo 0, Blur and the pattern (Swing,
+ * Rise, Steps, Bounce), and the five curves, drawn at random.
  */
 
 #include "DistrhoUI.hpp"
@@ -173,13 +174,17 @@ static const Rect kSync      = { 806, 121, 56, 22 };
 static const Rect kTimeInfo  = { 960, 206, 210, 64 };   // tempo and delays
 static const Rect kPingPong  = { 1082, 359, 86, 22 };
 static const Rect kPanCurve  = { 1082, 331, 86, 22 };   // above PING-PONG
-static const Rect kMap       = { 150, 510, 530, 206 };  // the echoes
+static const Rect kMap       = { 150, 510, 530, 140 };  // the echoes
+static const Rect kRise      = { 336, 681, 104, 22 };   // FALL | RISE, in the row PATTERN under the echoes
 static const Rect kLengthInfo = { 150, 488, 530, 18 };  // length of the response, over the echoes
 static const Rect kDuckMeter = { 748, 515, 120, 9 };    // CUT: the cut of the delay by the ducking
 static const Rect kLink      = { 990, 496, 22, 18 };    // chain between the DRY and DELAY faders
+static const Rect kBlur      = { 32, 600, 104, 22 };    // under the scale of the echoes: GROWS | CLEARS
+static const Rect kEchoZero  = { 32, 662, 104, 22 };    // under it
 
 enum { kKnobRange = 0, kKnobTempo, kKnobSmooth, kKnobPre, kKnobDry, kKnobWet, kKnobOutput, kKnobLowCut, kKnobHighCut,
-       kKnobWidth, kKnobDuck, kKnobDuckThreshold, kKnobDuckAttack, kKnobDuckRelease, kNumKnobs };
+       kKnobWidth, kKnobDuck, kKnobDuckThreshold, kKnobDuckAttack, kKnobDuckRelease, kKnobSwing, kKnobBounce,
+       kNumKnobs };
 
 // a round knob, or a fader (DRY, DELAY, OUTPUT: cx, cy = centre of its track, r = half its length)
 struct KnobDef {
@@ -195,7 +200,7 @@ static const KnobDef kKnobs[kNumKnobs] = {
       "50 ms) give dispersion, the zap of a kick or a laser; long ones, echoes." },
     { kParamTempo,  1140.0f, 132.0f, 18.0f, "TEMPO",
       "Tempo of the delays with SYNC when the host gives none (a standalone or a stopped host may "
-      "not); the host's tempo wins when there is one." },
+      "not). When the host gives one, it is shown here and used: the knob is then locked." },
     { kParamSmooth,  912.0f, 230.0f, 18.0f, "SMOOTH",
       "Smooths the curves over the frequency (Gaussian, in octaves): steep edges ring in time "
       "and steep delay curves give chirps; with SYNC, the bands of the GRID are joined by glides. "
@@ -227,6 +232,15 @@ static const KnobDef kKnobs[kNumKnobs] = {
       "How fast the delay goes down when the input comes in, 1 to 200 ms." },
     { kParamDuckRelease, 865.0f, 668.0f, 18.0f, "RELEASE",
       "How fast the delay comes back up when the input stops, 50 ms to 3 s." },
+    { kParamSwing,  200.0f, 692.0f, 13.0f, "SWING",
+      "Every other echo late: those at odd places of the grid (the first one, or with AT 0 the second) "
+      "by up to half an interval. 50 %: straight; 66 %: triplets; 75 %: dotted. With SYNC, a swing "
+      "of the tempo; each band swings at its own delay." },
+    { kParamBounce, 280.0f, 692.0f, 13.0f, "BOUNCE",
+      "Each interval between the echoes times 2^-BOUNCE: above 0 shorter and shorter (a bouncing "
+      "ball: the echoes roll faster and stop); below 0 longer and longer (slowing down). Each band "
+      "bounces at its own delay. Off at 0. The delay is rebuilt more slowly (up to a few seconds "
+      "with very short delays and a high feedback)." },
 };
 
 // settings with a few named values: a box that opens a list (instead of a knob)
@@ -237,7 +251,7 @@ struct ListDef {
     const char* help;
 };
 
-enum { kListBeats = 0, kListGrid, kNumLists };
+enum { kListBeats = 0, kListGrid, kListSteps, kNumLists };
 
 static const ListDef kLists[kNumLists] = {
     { kParamBeats, { 966, 120, 58, 24 }, "BEATS",
@@ -246,6 +260,10 @@ static const ListDef kLists[kNumLists] = {
     { kParamGrid,  { 1040, 120, 58, 24 }, "GRID",
       "With SYNC, every delay is rounded to this note value (T: triplet); off: delays free in "
       "beats. SMOOTH joins the steps by glides." },
+    { kParamSteps, { 1082, 387, 86, 22 }, nullptr,
+      "With PING-PONG: the echoes sweep from one side to the other and back over this many echoes "
+      "(2: the classic ping-pong; 4: left, centre, right, centre...). The PAN curve, when used, gives "
+      "the width of the sweep at each frequency (and its first side)." },
 };
 
 static const float kListRowH = 19.0f;
@@ -282,7 +300,7 @@ static const float kLawPos[kLawPoints] = { 0.0f, 0.15f, 0.35f, 0.55f, 0.82f, 1.0
 enum {
     kZoneCurveSel = 0, kZonePlot, kZoneReadout, kZoneSync, kZoneTimeInfo, kZoneMap, kZoneLengthInfo, kZonePreset,
     kZoneBypass, kZoneTheme, kZoneAB, kZoneCopy, kZoneIn, kZoneWet, kZoneOut, kZoneRandom, kZonePingPong, kZoneLink,
-    kZonePanCurve, kZoneDuckMeter, kNumZones
+    kZonePanCurve, kZoneDuckMeter, kZoneEchoZero, kZoneBlur, kZoneRise, kNumZones
 };
 
 struct Zone {
@@ -336,11 +354,12 @@ static const Zone kZones[kNumZones] = {
     { { kMeterX[2] - 3, kMeterTop - 4, kMeterW + 6, kMeterBottom - kMeterTop + 28 }, "OUT",
       "Output peak level, dBFS." },
     { kRandom, "RANDOM",
-      "Draws the five curves and every setting at random (Bypass, Tempo, Output and LINK kept). To come "
-      "back, copy to the other set (A>B) first." },
+      "Draws the five curves and every setting at random (Bypass, Tempo, Output, LINK, the ducking and the "
+      "echo patterns kept). To come back, copy to the other set (A>B) first." },
     { kPingPong, "PING-PONG",
       "The input summed to mono; the echoes alternately left and right: the first on the left, the "
-      "second on the right, and so on. Off: left to left, right to right." },
+      "second on the right, and so on (STEPS beyond 2: a sweep from left to right and back). Off: left "
+      "to left, right to right." },
     { kLink, "LINK",
       "Links the DRY and DELAY faders as one mix, equal power (delay sin, dry cos of 90 degrees x "
       "mix): raising one lowers the other, both at most 0 dB. When linking, the DRY fader sets the "
@@ -349,9 +368,22 @@ static const Zone kZones[kNumZones] = {
       "Uses the PAN curve. Off: the delay in the centre, or with PING-PONG the classic ping-pong (the "
       "first echo on the left, the second on the right...). On, with PING-PONG: the even echoes at the "
       "pan, the odd ones mirrored; the curve at L 100 is the classic ping-pong, in the centre no "
-      "ping-pong: a ping-pong in the highs only, say." },
+      "ping-pong: a ping-pong in the highs only, say. With STEPS beyond 2, the curve gives the width of "
+      "the sweep and its first side." },
     { { kDuckMeter.x - 32, kDuckMeter.y - 5, kDuckMeter.w + 72, kDuckMeter.h + 10 }, "CUT",
       "Cut of the delay by the ducking now, dB (0 to 30)." },
+    { kEchoZero, "FIRST ECHO AT 0",
+      "The first echo at 0 instead of at the delay: the whole series one step earlier (the next ones at "
+      "the delay, twice the delay...). With the DELAY fader alone, the note still lands on the beat, "
+      "shaped by the LEVEL curve. After the PRE-DELAY, ducked as the other echoes." },
+    { kBlur, "BLUR",
+      "Direction of the DIFFUSION curve. GROWS: the first echoes clean, the next ones melting more and more "
+      "into a haze. CLEARS: the other way, the first echoes blurred (about the curve's value), the next "
+      "ones clearer and clearer (about its square, its cube...): the echoes come out of a haze." },
+    { kRise, "SERIES",
+      "FALL: the echoes fade away (FEEDBACK). RISE: the series the other way round, the echoes rising "
+      "from -60 dB to the loudest, then nothing: as many echoes as the slowest band takes to fall by "
+      "60 dB (FEEDBACK sets how long the rise lasts), all bands at their loudest on the same echo." },
 };
 
 static const int kHoverZoneBase = 100;
@@ -381,12 +413,18 @@ public:
         fT = &kThemes[fTheme];
         fLastPaint = std::chrono::steady_clock::now();
 #ifdef SPECTROLITE_UI_DEMO
-        // screenshots only (-DSPECTROLITE_UI_DEMO=<hover id> [-DSPECTROLITE_UI_DEMO_PRESET=<index>])
+        // screenshots only (-DSPECTROLITE_UI_DEMO=<hover id> [-DSPECTROLITE_UI_DEMO_PRESET=<index>]
+        // [-DSPECTROLITE_UI_DEMO_HOST=<BPM>] [-DSPECTROLITE_UI_DEMO_CLEARS] [-DSPECTROLITE_UI_DEMO_AT0]
+        // [-DSPECTROLITE_UI_DEMO_PATTERN] [-DSPECTROLITE_UI_DEMO_RISE]: with a preset)
         fHover = SPECTROLITE_UI_DEMO;
         fValues[kParamMeterIn] = -9.5f;
         fValues[kParamMeterWet] = -14.0f;
         fValues[kParamMeterOut] = -8.2f;
         fValues[kParamMeterDuck] = 7.5f;
+#ifdef SPECTROLITE_UI_DEMO_HOST
+        fValues[kParamHostTempo] = SPECTROLITE_UI_DEMO_HOST;   // BPM, a host that gives its tempo
+        fValues[kParamTempoUsed] = SPECTROLITE_UI_DEMO_HOST;
+#endif
 #endif
     }
 
@@ -398,14 +436,19 @@ protected:
         if (index >= kParamCount || fValues[index] == value)
             return;
 #ifdef SPECTROLITE_UI_DEMO
-        if (index >= static_cast<uint32_t>(kParamFirstOutput) && index != kParamTempoUsed)
+#ifdef SPECTROLITE_UI_DEMO_HOST
+        if (index >= static_cast<uint32_t>(kParamFirstOutput))
+            return;   // keep the meters and the tempo of the host of the screenshot
+#else
+        if (index >= static_cast<uint32_t>(kParamFirstOutput) && index != kParamTempoUsed && index != kParamHostTempo)
             return;   // keep the meters of the screenshot
+#endif
 #endif
         fValues[index] = value;
         // linked (by the host too): the faders show the levels of the mix
         if ((index == kParamMix || index == kParamLink || index == kParamDry || index == kParamWet) && linked())
             showMix();
-        if (index < static_cast<uint32_t>(kParamFirstOutput) || index == kParamTempoUsed)
+        if (index < static_cast<uint32_t>(kParamFirstOutput) || index == kParamTempoUsed || index == kParamHostTempo)
             repaint();
         else
             fMetersChanged = true;
@@ -451,6 +494,21 @@ protected:
         {
             fDemoPresetDone = true;
             applyPreset(SPECTROLITE_UI_DEMO_PRESET);
+#ifdef SPECTROLITE_UI_DEMO_CLEARS
+            setOnce(kParamDiffusionClears, 1.0f);   // BLUR CLEARS shown
+#endif
+#ifdef SPECTROLITE_UI_DEMO_AT0
+            setOnce(kParamEchoZero, 1.0f);          // AT 0 shown
+#endif
+#ifdef SPECTROLITE_UI_DEMO_PATTERN   // a pattern shown: swing, bounce, ping-pong in 4 steps
+            setOnce(kParamSwing, 66.0f);
+            setOnce(kParamBounce, 30.0f);
+            setOnce(kParamPingPong, 1.0f);
+            setOnce(kParamSteps, 1.0f);
+#endif
+#ifdef SPECTROLITE_UI_DEMO_RISE
+            setOnce(kParamRise, 1.0f);
+#endif
             if (fValues[kParamDuck] < 0.05f)
                 fValues[kParamMeterDuck] = 0.0f;   // no cut shown without ducking
         }
@@ -574,6 +632,8 @@ protected:
         {
             if (k < 0)
                 return false;
+            if (knobLocked(k))
+                return true;
             fEdit = k;
             formatNumber(knobParam(k), fEditText, sizeof(fEditText));
             fEditFresh = true;
@@ -599,10 +659,15 @@ protected:
         if (kSync.contains(x, y)) { toggle(kParamSync); return true; }
         if (kPingPong.contains(x, y)) { toggle(kParamPingPong); return true; }
         if (kPanCurve.contains(x, y)) { toggle(kParamPanCurve); return true; }
+        if (kEchoZero.contains(x, y)) { toggle(kParamEchoZero); return true; }
+        if (kRise.contains(x, y)) { setOnce(kParamRise, static_cast<float>(segmentAt(kRise, x, 2))); return true; }
+        if (kBlur.contains(x, y)) { setOnce(kParamDiffusionClears, static_cast<float>(segmentAt(kBlur, x, 2))); return true; }
         if (kLink.contains(x, y)) { toggleLink(); return true; }
 
         if (k < 0)
             return false;
+        if (knobLocked(k))
+            return true;
 
         const int p = knobParam(k);
         const bool doubleClick = k == fLastClickTarget && ev.time - fLastClickTime < 350;
@@ -743,6 +808,8 @@ protected:
         const int k = knobAt(x, y);
         if (k < 0)
             return false;
+        if (knobLocked(k))
+            return true;
         const int p = knobParam(k);
         const float step = (ev.mod & kModifierShift) ? 0.005f : 0.025f;
         setOnce(p, fromNorm(p, toNorm(p, fValues[p]) + d * step));
@@ -850,7 +917,8 @@ private:
     }
 
     static bool whole(const int p) { return p == kParamSync || p == kParamBeats || p == kParamGrid || p == kParamPingPong
-                                       || p == kParamPanCurve; }
+                                       || p == kParamPanCurve || p == kParamEchoZero || p == kParamDiffusionClears
+                                       || p == kParamRise || p == kParamSteps; }
 
     // the parameter of a knob: PRE-DELAY is in ms, or in beats with SYNC
     int knobParam(const int k) const
@@ -1515,7 +1583,7 @@ private:
     // short text under a knob; detail: the longer form of the tooltip title
     void valueText(const int p, char* buf, const size_t size, const bool detail) const
     {
-        const float v = fValues[p];
+        const float v = shownValue(p);
         switch (p)
         {
         case kParamRange:  secondsText(v * 1e-3, buf, size); break;
@@ -1524,6 +1592,19 @@ private:
             std::snprintf(buf, size, detail ? "%s beats" : "%s", kBeatNames[SpectroliteLaw::choice(v, kBeatCount)]);
             break;
         case kParamGrid:   std::snprintf(buf, size, "%s", kGridNames[SpectroliteLaw::choice(v, kGridCount)]); break;
+        case kParamSteps:  std::snprintf(buf, size, "%s", kStepNames[SpectroliteLaw::choice(v, kStepCount)]); break;
+        case kParamSwing:
+            if (v < 50.5f)
+                std::snprintf(buf, size, "off");
+            else
+                std::snprintf(buf, size, "%.0f %%", v);
+            break;
+        case kParamBounce:
+            if (std::fabs(v) < 0.5f)
+                std::snprintf(buf, size, "off");
+            else
+                std::snprintf(buf, size, "%+.0f %%", v);
+            break;
         case kParamTempo:  std::snprintf(buf, size, "%.1f BPM", v); break;
         case kParamPreDelay:
             if (v <= 0.0f)
@@ -1593,13 +1674,16 @@ private:
         }
     }
 
-    static int listCount(const int l) { return l == kListBeats ? kBeatCount : kGridCount; }
+    static int listCount(const int l) { return l == kListBeats ? kBeatCount : l == kListGrid ? kGridCount : kStepCount; }
 
-    static const char* listName(const int l, const int i) { return l == kListBeats ? kBeatNames[i] : kGridNames[i]; }
+    static const char* listName(const int l, const int i)
+    {
+        return l == kListBeats ? kBeatNames[i] : l == kListGrid ? kGridNames[i] : kStepNames[i];
+    }
 
     int listValue(const int l) const { return SpectroliteLaw::choice(fValues[kLists[l].param], listCount(l)); }
 
-    bool listActive(const int) const { return sync(); }
+    bool listActive(const int l) const { return l == kListSteps ? fValues[kParamPingPong] > 0.5f : sync(); }
 
     int listAt(const float x, const float y) const
     {
@@ -1639,6 +1723,17 @@ private:
     }
 
     bool sync() const { return fValues[kParamSync] > 0.5f; }
+    bool echoZero() const { return fValues[kParamEchoZero] > 0.5f; }
+
+    // the host gives a tempo: it wins over TEMPO, shown in its place, faint and not settable
+    bool hostTempo() const { return fValues[kParamHostTempo] > 0.0f; }
+    bool knobLocked(const int k) const { return kKnobs[k].param == kParamTempo && hostTempo(); }
+
+    // value shown by a parameter's knob: TEMPO shows the host's tempo when there is one
+    float shownValue(const int p) const
+    {
+        return p == kParamTempo && hostTempo() ? fValues[kParamHostTempo] : fValues[p];
+    }
 
     // knobs without effect with the other settings: drawn faint
     bool knobActive(const int k) const
@@ -1646,7 +1741,7 @@ private:
         switch (kKnobs[k].param)
         {
         case kParamRange: return !sync();
-        case kParamTempo: return sync();
+        case kParamTempo: return sync() && !hostTempo();
         case kParamDuckThreshold:
         case kParamDuckAttack:
         case kParamDuckRelease: return fValues[kParamDuck] >= 0.05f;   // no effect while the depth is 0
@@ -2304,9 +2399,11 @@ private:
             beatsText(tau * fSettings.bpm / 60.0, bt, sizeof(bt));
             std::snprintf(d + std::strlen(d), sizeof(d) - std::strlen(d), " (%s beat)", bt);
         }
-        // echoes down to -60 dB below the first: (n + 1) tau
-        const double n = g > 0.0 ? std::floor(std::log(1e-3) / std::log(g)) : 0.0;
-        secondsText((n + 1.0) * tau, t, sizeof(t));
+        // echoes down to -60 dB below the first: (n + 1) tau, or n tau with AT 0 (swung, bouncing);
+        // rising: up to the loudest
+        const spectrolite::Pattern pt = spectrolite::patternOf(fSettings, fProfiles);
+        const double n = pt.rise ? pt.riseN - 1.0 : g > 0.0 ? std::floor(std::log(1e-3) / std::log(g)) : 0.0;
+        secondsText(pt.coef(static_cast<int>(std::min(n, pt.limit - 1.0))) * tau, t, sizeof(t));
         const double dif = spectrolite::Profiles::at(fProfiles.d, u), pan = panHeard(u);
         // with ping-pong, the places of the even and odd echoes
         const std::string where = fSettings.pingPong ? panText(pan) + " / " + panText(-pan) : panText(pan);
@@ -2359,8 +2456,9 @@ private:
         sectionTitle(kSecOut, "3", "TONE & WIDTH", "of the delay");
         button(kPingPong, fValues[kParamPingPong] > 0.5f, "PING-PONG", 9);
         button(kPanCurve, panCurveOn(), "PAN CURVE", 9);
-        label(kPingPong.x + kPingPong.w * 0.5f, kPingPong.y + kPingPong.h + 28, 11, fT->text,
-              ALIGN_CENTER | ALIGN_MIDDLE, "STEREO", 1.5f);
+        drawListBox(kListSteps);
+        const Rect& st = kLists[kListSteps].box;
+        label(st.x + st.w * 0.5f, st.y + st.h + 22, 11, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, "STEREO", 1.5f);
         for (int k = kKnobLowCut; k <= kKnobWidth; ++k)
             drawKnob(k);
     }
@@ -2550,8 +2648,10 @@ private:
         strokeWidth(1.0f);
         strokeColor(open ? fT->gold : fHover == kHoverListBase + l ? fT->hoverEdge : fT->panelEdge);
         stroke();
-        label(b.x + 9, b.y + b.h * 0.5f, 11.5f, open ? fT->gold : fT->text, ALIGN_LEFT | ALIGN_MIDDLE,
-              listName(l, listValue(l)), 0.3f);
+        char text[32];
+        std::snprintf(text, sizeof(text), l == kListSteps ? "STEPS %s" : "%s", listName(l, listValue(l)));
+        label(b.x + 9, b.y + b.h * 0.5f, l == kListSteps ? 9.5f : 11.5f, open ? fT->gold : fT->text,
+              ALIGN_LEFT | ALIGN_MIDDLE, text, 0.3f);
         const float ax = b.x + b.w - 11, ay = b.y + b.h * 0.5f, dd = open ? -1.0f : 1.0f;
         beginPath();
         moveTo(ax - 4, ay - 2 * dd);
@@ -2560,8 +2660,8 @@ private:
         closePath();
         fillColor(open ? fT->gold : fT->dim);
         fill();
-        label(b.x + b.w * 0.5f, b.y + b.h + 28, 11, fT->text, ALIGN_CENTER | ALIGN_MIDDLE,
-              d.label, 1.5f);
+        if (d.label)
+            label(b.x + b.w * 0.5f, b.y + b.h + 28, 11, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, d.label, 1.5f);
         if (!active)
             globalAlpha(1.0f);
     }
@@ -2624,7 +2724,7 @@ private:
         const KnobDef& k = kKnobs[i];
         const int p = knobParam(i);
         const bool active = i == fHover || i == fDrag || i == fEdit;
-        const float n = toNorm(p, fValues[p]);
+        const float n = std::fmin(std::fmax(toNorm(p, shownValue(p)), 0.0f), 1.0f);
         const float a = kArcStart + n * kArcSweep;
         const bool big = k.r > 35.0f;
         const float track = k.r + (big ? 9.0f : 6.0f);
@@ -2797,6 +2897,24 @@ private:
 
     // ------------------------------------------------------------------ the echoes
 
+    // the pattern of the echoes, in words, right of SERIES
+    std::string patternText() const
+    {
+        std::string s;
+        const auto add = [&](const char* w) { s += s.empty() ? w : std::string(", ") + w; };
+        if (fSettings.swing > 0.505)
+            add(fSettings.swing > 0.655 && fSettings.swing < 0.675 ? "triplet swing" : "swing");
+        if (fSettings.bounce > 0.005)
+            add("bouncing ball");
+        else if (fSettings.bounce < -0.005)
+            add("slowing down");
+        if (fSettings.rise)
+            add("rising");
+        if (fSettings.pingPong && fSettings.steps > 2)
+            add("stereo sweep");
+        return s.empty() ? "straight echoes" : s;
+    }
+
     // length shown on the map: the response kept
     double mapLength() const { return std::fmax(fPre + fLength.length, 0.05); }
 
@@ -2811,6 +2929,9 @@ private:
         std::vector<float> level(static_cast<size_t>(kMapW) * kMapH, -1.0f);
         std::vector<double> diffuse(kMapW);
         const double L = mapLength();
+        // echo n at pt.coef(n) tau: (n + first) tau, or swung, bouncing; level a g^n, or rising
+        const spectrolite::Pattern pt = spectrolite::patternOf(fSettings, fProfiles);
+        const int most = pt.rise ? std::min(pt.riseN, pt.limit) : std::min(pt.limit, 4000);
         for (int y = 0; y < kMapH; ++y)
         {
             const double u = 1.0 - (y + 0.5) / kMapH;
@@ -2820,33 +2941,37 @@ private:
             const double d = spectrolite::Profiles::at(fProfiles.d, u);
             if (a <= 0.0)
                 continue;
-            // the clean part of each echo (r^(n+1) of its energy), the rest gathered per pixel
-            const double r = 1.0 - d;
-            double lv = a, rn1 = r;
+            // the clean part of each echo (r^(n+1) of its energy, or with CLEARS (1 - beta d^n)^2),
+            // the rest gathered per pixel
+            const double r = 1.0 - d, beta = spectrolite::clearsBeta(d);
+            const bool clears = fSettings.diffusionClears;
+            double lv = pt.rise ? a * std::pow(g, most - 1) : a, rn1 = r, dn = 1.0;
             if (d > 0.0)
                 std::fill(diffuse.begin(), diffuse.end(), 0.0);
             const auto fade = [&](const double t) {
                 return fLength.fadeStart >= 0.0 && t > fLength.fadeStart ? -80.0 * (t - fLength.fadeStart) / fLength.fade : 0.0;
             };
-            for (int n = 0; n < 4000; ++n)
+            for (int n = 0; n < most; ++n)
             {
-                const double t = (n + 1) * tau;   // after the pre-delay
+                const double t = pt.coef(n) * tau;   // after the pre-delay
                 const int x = static_cast<int>((fPre + t) / L * kMapW);
                 if (x >= kMapW)
                     break;
                 const double db = 20.0 * std::log10(lv) + fade(t);   // the whole echo
+                const double keep = clears ? (1.0 - beta * dn) * (1.0 - beta * dn) : rn1;
                 if (d > 0.0)
-                    diffuse[x] += lv * lv * (1.0 - rn1);
-                const double clean = d > 0.0 ? (rn1 > 0.0 ? db + 10.0 * std::log10(rn1) : -1e9) : db;
+                    diffuse[x] += lv * lv * (1.0 - keep);
+                const double clean = d > 0.0 ? (keep > 0.0 ? db + 10.0 * std::log10(keep) : -1e9) : db;
                 if (clean >= -48.0)
                 {
                     float& px = level[static_cast<size_t>(y) * kMapW + x];
                     px = std::fmax(px, static_cast<float>((clean + 48.0) / 48.0));
                 }
-                if (db < -48.0 || g <= 0.0)
+                if (!pt.rise && (db < -48.0 || g <= 0.0))
                     break;
-                lv *= g;
+                lv = pt.rise ? (g > 0.0 ? lv / g : (n + 2 == most ? a : 0.0)) : lv * g;
                 rn1 *= r;
+                dn *= d;
             }
             if (d <= 0.0)
                 continue;
@@ -2857,7 +2982,7 @@ private:
             for (int x = 0; x < kMapW; ++x)
             {
                 const double t = (x + 0.5) * dt - fPre;
-                const double sigma = spectrolite::diffuseSpread(d, tau, t);
+                const double sigma = spectrolite::diffuseSpread(fSettings, d, tau, t);
                 const double c = sigma > 0.0 ? std::exp(-dt / sigma) : 0.0;
                 r1 += diffuse[x];
                 const double o1 = (1.0 - c) * r1;
@@ -2894,7 +3019,7 @@ private:
     {
         label(kBottom.x + 12, kBottom.y + 18, 10, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, "ECHOES", 1);
         // scale of the map
-        const float bx = kBottom.x + 14, by = kBottom.y + 46, bh = 90;
+        const float bx = kBottom.x + 14, by = kBottom.y + 46, bh = 60;
         beginPath();
         rect(bx, by, 10, bh);
         fillPaint(linearGradient(0, by, 0, by + bh, mapColour(1.0f), mapColour(0.15f)));
@@ -2906,6 +3031,21 @@ private:
             label(bx + 16, by + bh * d / 48.0f, 8, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, b);
         }
         label(bx + 44, by + bh * 0.5f, 8, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, "dB");
+        static const char* const blur[] = { "GROWS", "CLEARS" };
+        segmented(kBlur, blur, 2, fValues[kParamDiffusionClears] > 0.5f ? 1 : 0, 9);
+        label(kBlur.x + kBlur.w * 0.5f, kBlur.y + kBlur.h + 16, 10, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, "BLUR", 1.5f);
+        // row PATTERN under the echoes
+        drawKnob(kKnobSwing);
+        drawKnob(kKnobBounce);
+        static const char* const series[] = { "FALL", "RISE" };
+        segmented(kRise, series, 2, fValues[kParamRise] > 0.5f ? 1 : 0, 9);
+        label(kRise.x + kRise.w * 0.5f, kKnobs[kKnobSwing].cy + kKnobs[kKnobSwing].r + 17, 11, fT->text,
+              ALIGN_CENTER | ALIGN_MIDDLE, "SERIES", 1.5f);
+        label(kRise.x + kRise.w + 24, kRise.y + kRise.h * 0.5f, 9.5f, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE,
+              patternText().c_str(), 0.2f);
+        button(kEchoZero, echoZero(), "AT 0", 9);
+        label(kEchoZero.x + kEchoZero.w * 0.5f, kEchoZero.y + kEchoZero.h + 16, 10, fT->text,
+              ALIGN_CENTER | ALIGN_MIDDLE, "FIRST ECHO", 1.5f);
         drawMap();
         drawLengthInfo();
     }
@@ -2979,7 +3119,7 @@ private:
         else if (fLength.fadeStart < 0.0)
         {
             secondsText(fLength.length, s0, sizeof(s0));
-            std::snprintf(b, sizeof(b), "%s, every echo down to -90 dB", s0);
+            std::snprintf(b, sizeof(b), fSettings.rise ? "%s, up to the loudest echo" : "%s, every echo down to -90 dB", s0);
         }
         else
         {
@@ -3230,7 +3370,7 @@ private:
     spectrolite::Profiles fProfiles;
     spectrolite::Length fLength;
     // map of the echoes: image, and the theme it was made for (-1: to make again)
-    static const int kMapW = 265, kMapH = 103;   // half the size drawn
+    static const int kMapW = 265, kMapH = 70;    // half the size drawn
     NanoImage fMap;
     int fMapTheme = -1;
     double fPre = 0.0;            // pre-delay heard, s (the map starts the echoes after it)

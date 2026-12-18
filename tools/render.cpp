@@ -18,6 +18,12 @@
  *   -R RATE       rate of the response with -i (default 48000)
  *   -p MS         pre-delay before all the echoes, whole samples (default 0)
  *   -P            ping-pong: input summed to mono, even echoes left, odd ones right
+ *   -Z            echo 0: the first echo at 0 (after the pre-delay), the series one step earlier
+ *   -C            diffusion the other way: the first echoes blurred, the next ones clearer
+ *   -w SWING      0.5 .. 0.75: the echoes at odd places of the grid late (default 0.5: none)
+ *   -U            rise: the echoes rising to the loudest, then nothing
+ *   -k STEPS      with -P: a sweep over STEPS echoes (even; default 2, the classic ping-pong)
+ *   -o BOUNCE     -1 .. 1: each interval x 2^-BOUNCE (default 0)
  *   -N            the pan curve used (otherwise ignored: centre; with -P the classic ping-pong;
  *                 with -P and the curve: even echoes at the pan, odd ones mirrored)
  *   -d DB         ducking depth (default 0: off), as the plugin (SpectroliteDuck, on the dry signal)
@@ -169,11 +175,18 @@ int main(int argc, char** argv)
     for (int a = 1; a < argc; ++a)
     {
         const std::string o = argv[a];
-        const bool hasValue = o.size() == 2 && o[0] == '-' && o != "-i" && o != "-P" && o != "-N" && a + 1 < argc;
+        const bool hasValue = o.size() == 2 && o[0] == '-' && o != "-i" && o != "-P" && o != "-N" && o != "-Z" && o != "-C" && o != "-U"
+                              && a + 1 < argc;
         if (o == "-i")
             impulse = true;
         else if (o == "-P")
             s.pingPong = true;
+        else if (o == "-Z")
+            s.echoZero = true;
+        else if (o == "-C")
+            s.diffusionClears = true;
+        else if (o == "-U")
+            s.rise = true;
         else if (o == "-N")
             s.panCurve = true;
         else if (!hasValue && o[0] == '-')
@@ -206,6 +219,9 @@ int main(int argc, char** argv)
             case 'p': preMs = std::max(0.0, std::atof(v)); break;
             case 'a': aheadMs = std::max(0.0, std::atof(v)); break;
             case 'd': duckDb = static_cast<float>(std::atof(v)); break;
+            case 'w': s.swing = std::atof(v); break;
+            case 'k': s.steps = std::atoi(v); break;
+            case 'o': s.bounce = std::atof(v); break;
             case 'T': duckThr = static_cast<float>(std::atof(v)); break;
             case 'A': duckAtt = static_cast<float>(std::atof(v)); break;
             case 'E': duckRel = static_cast<float>(std::atof(v)); break;

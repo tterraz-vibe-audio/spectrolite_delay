@@ -273,6 +273,24 @@ protected:
             set(p, "Pan curve", "pancurve", "");
             p.hints |= kParameterIsBoolean | kParameterIsInteger;
             break;
+        case kParamEchoZero:
+            set(p, "Echo 0", "echo_zero", "");
+            p.hints |= kParameterIsBoolean | kParameterIsInteger;
+            break;
+        case kParamDiffusionClears:
+            set(p, "Diffusion clears", "diffusion_clears", "");
+            p.hints |= kParameterIsBoolean | kParameterIsInteger;
+            break;
+        case kParamSwing:  set(p, "Swing", "swing", "%"); break;
+        case kParamRise:
+            set(p, "Rise", "rise", "");
+            p.hints |= kParameterIsBoolean | kParameterIsInteger;
+            break;
+        case kParamSteps:
+            set(p, "Ping-pong steps", "steps", "");
+            enumeration(p, kStepNames, kStepCount);
+            break;
+        case kParamBounce: set(p, "Bounce", "bounce", "%"); break;
         case kParamLowCut:
             set(p, "Low cut", "lowcut", "Hz");
             p.hints |= kParameterIsLogarithmic;
@@ -311,6 +329,12 @@ protected:
             break;
         case kParamMeterDuck:
             output(p, "Duck cut", "meter_duck", "dB");
+            p.ranges.min = kSpectroliteRanges[index].min;
+            p.ranges.max = kSpectroliteRanges[index].max;
+            p.ranges.def = kSpectroliteRanges[index].def;
+            break;
+        case kParamHostTempo:
+            output(p, "Host tempo", "host_tempo", "BPM");
             p.ranges.min = kSpectroliteRanges[index].min;
             p.ranges.max = kSpectroliteRanges[index].max;
             p.ranges.def = kSpectroliteRanges[index].def;
@@ -615,6 +639,7 @@ private:
                 fIRRequest.fetch_add(1, std::memory_order_release);
         }
         fParams[kParamTempoUsed] = static_cast<float>(SpectroliteLaw::tempo(fParams, bpm));
+        fParams[kParamHostTempo] = bpm;
     }
 
     // buffers for the sample rate, and the response (not real-time)

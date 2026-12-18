@@ -332,6 +332,233 @@ static void testZeroDelayBand()
     std::printf("  zero delay band: gain error %.3g dB without look-ahead, %.3g dB with 5 ms\n", worst[0], worst[1]);
 }
 
+static void testEchoZero()
+{
+    // the series one step earlier: echo n at n 100 ms, 0.5^n, the first at 0
+    Settings s = basic(0.0, 0.5);
+    s.rangeMs = 800.0;
+    s.curves.c[kCurveDelay] = flat(0.125f);
+    s.echoZero = true;
+    const Response r = build(s);
+    check(finite(r.h), "echo 0: finite");
+    for (int n = 0; n < 12; ++n)
+        near(r.h[static_cast<size_t>(n * 4800)], std::pow(0.5, n), 1e-4, "echo 0: echo n at n tau, a g^n");
+    near(energy(r.h, 1, 4790), 0.0, 1e-10, "echo 0: nothing between echoes 0 and 1");
+    near(r.len.natural, 14 * 0.1 * 1.02 + 0.05, 1e-9, "echo 0: natural length one delay shorter");
+    // a level curve: echo 0 is the input through the level filter (minimum phase), at t = 0
+    Settings lp = basic(0.1, 0.0);
+    lp.curves.c[kCurveLevel] = line(kLevelUnity, 0.3f);
+    lp.echoZero = true;
+    const Response l = build(lp);
+    lp.echoZero = false;
+    const Response l1 = build(lp);
+    double worst = 0.0;
+    const size_t m = std::min(l.h.size(), l1.h.size() - 4800) - 480;   // before the end fades (10 ms)
+    for (size_t i = 0; i < m; ++i)
+        worst = std::max(worst, std::fabs(static_cast<double>(l.h[i]) - l1.h[i + 4800]));
+    check(worst < 1e-5, "echo 0: the response 100 ms earlier", worst, 1e-5);
+    // ping-pong: echo 0 on the left, echo 1 on the right
+    s.pingPong = true;
+    const Response pp = build(s);
+    for (int n = 0; n < 10; ++n)
+    {
+        const size_t at = static_cast<size_t>(n * 4800);
+        near((n % 2 == 0 ? pp.h : pp.h2)[at], std::pow(0.5, n), 1e-4, "echo 0, ping-pong: echo n on its side");
+        near((n % 2 == 0 ? pp.h2 : pp.h)[at], 0.0, 1e-4, "echo 0, ping-pong: nothing on the other side");
+    }
+    // cut short: each echo faded at its own time, n tau
+    Settings c = basic(0.0, 0.95);
+    c.curves.c[kCurveDelay] = flat(0.5f);
+    c.rangeMs = 2000.0;
+    c.echoZero = true;
+    const Response cr = build(c);
+    check(finite(cr.h) && cr.len.fadeStart > 0.0, "echo 0 cut short: finite, faded");
+    for (int n = 0; n < 20; ++n)
+        near(cr.h[static_cast<size_t>(n * c.fs)], std::pow(0.95, n), 1e-4, "echo 0 cut short: echo n before the fade");
+    const double last = cr.h[static_cast<size_t>(29 * c.fs)];
+    const double want = std::pow(0.95, 29) * std::pow(10.0, -80.0 / 20.0 * (29.0 - 26.0) / 4.0);
+    near(last, want, 1e-3 * want + 1e-9, "echo 0 cut short: echo in the fade");
+    // diffusion: two finite responses, echo 0 kept clean in part (r^1)
+    Settings d = basic(0.0, 0.5);
+    d.rangeMs = 800.0;
+    d.curves.c[kCurveDelay] = flat(0.125f);
+    d.curves.c[kCurveDiffusion] = flat(0.5f);
+    d.echoZero = true;
+    const Response dr = build(d);
+    check(dr.h2.size() == dr.h.size() && finite(dr.h) && finite(dr.h2), "echo 0, diffusion: two finite responses");
+}
+
+// the closed forms against the echoes summed one by one (Pattern::explicitSum)
+static void sameAsExplicit(Settings s, const char* const what, const double tol = 2e-5)
+{
+    s.forceExplicit = false;
+    const Response c = build(s);
+    s.forceExplicit = true;
+    const Response e = build(s);
+    double worst = 0.0, peak = 0.0;
+    bool same = c.h.size() == e.h.size() && c.h2.size() == e.h2.size();
+    for (size_t i = 0; same && i < c.h.size(); ++i)
+    {
+        worst = std::max(worst, std::fabs(static_cast<double>(c.h[i]) - e.h[i]));
+        peak = std::max(peak, std::fabs(static_cast<double>(c.h[i])));
+        if (!c.h2.empty())
+            worst = std::max(worst, std::fabs(static_cast<double>(c.h2[i]) - e.h2[i]));
+    }
+    check(same && finite(c.h) && finite(c.h2) && worst <= tol * peak, what, peak > 0.0 ? worst / peak : worst, tol);
+}
+
+static Settings chirpy()
+{
+    // Rain down with a level curve and feedback falling to 0 in the highs
+    Settings s = basic(0.0, 0.5);
+    s.curves.c[kCurveDelay] = line(0.6f, 0.1f);
+    s.curves.c[kCurveFeedback] = line(0.6f, 0.0f);
+    s.curves.c[kCurveLevel] = line(kLevelUnity, 0.7f);
+    return s;
+}
+
+static void testSwing()
+{
+    // 100 ms, feedback 50 %, swing 60 %: the echoes at odd places 20 ms late
+    Settings s = basic(0.0, 0.5);
+    s.rangeMs = 800.0;
+    s.curves.c[kCurveDelay] = flat(0.125f);
+    s.swing = 0.6;
+    const Response r = build(s);
+    for (int n = 0; n < 8; ++n)
+    {
+        const int k = n + 1;
+        const size_t at = static_cast<size_t>(k * 4800 + (k & 1 ? 960 : 0));
+        near(r.h[at], std::pow(0.5, n), 1e-4, "swing: echo n at its place");
+    }
+    s.echoZero = true;
+    const Response z = build(s);
+    near(z.h[0], 1.0, 1e-4, "swing, echo 0: on the beat");
+    near(z.h[4800 + 960], 0.5, 1e-4, "swing, echo 0: echo 1 late");
+    Settings c = chirpy();
+    c.swing = 0.66;
+    sameAsExplicit(c, "swing: closed form = echoes one by one");
+    c.pingPong = true;
+    c.echoZero = true;
+    sameAsExplicit(c, "swing, ping-pong, echo 0: closed form = echoes one by one");
+    c.curves.c[kCurveDiffusion] = flat(0.4f);
+    sameAsExplicit(c, "swing, diffusion: closed form = echoes one by one");
+}
+
+static void testRise()
+{
+    // 100 ms, feedback 50 %: 10 echoes (down to -60 dB), rising to the last, at 1 s
+    Settings s = basic(0.0, 0.5);
+    s.rangeMs = 800.0;
+    s.curves.c[kCurveDelay] = flat(0.125f);
+    s.rise = true;
+    const Response r = build(s);
+    check(finite(r.h), "rise: finite");
+    for (int n = 0; n < 10; ++n)
+        near(r.h[static_cast<size_t>((n + 1) * 4800)], std::pow(0.5, 9 - n), 1e-4, "rise: echo n at g^(N - 1 - n)");
+    near(energy(r.h, 48000 + 10, r.h.size()), 0.0, 1e-10, "rise: nothing after the loudest");
+    // long: cut to fit before the fade (feedback 95 %, 1 s: 25 echoes, the loudest at 25 s)
+    Settings l = basic(0.0, 0.95);
+    l.curves.c[kCurveDelay] = flat(0.5f);
+    l.rangeMs = 2000.0;
+    l.rise = true;
+    const Response lr = build(l);
+    check(finite(lr.h) && lr.h.size() <= static_cast<size_t>(30.0 * l.fs) + 1, "rise long: within 30 s");
+    near(lr.h[static_cast<size_t>(25 * l.fs)], 1.0, 1e-4, "rise long: the loudest at 25 s");
+    near(lr.h[static_cast<size_t>(24 * l.fs)], 0.95, 1e-4, "rise long: the one before");
+    // closed forms against the echoes one by one
+    Settings c = chirpy();
+    c.rise = true;
+    sameAsExplicit(c, "rise: closed form = echoes one by one");
+    c.echoZero = true;
+    c.swing = 0.6;
+    c.pingPong = true;
+    c.steps = 4;
+    sameAsExplicit(c, "rise, echo 0, swing, steps 4: closed form = echoes one by one");
+    c.curves.c[kCurveDiffusion] = line(0.2f, 0.8f);
+    sameAsExplicit(c, "rise, diffusion growing: closed form = echoes one by one");
+    c.diffusionClears = true;
+    sameAsExplicit(c, "rise, diffusion clearing: closed form = echoes one by one");
+}
+
+static void testSteps()
+{
+    // 100 ms, feedback 50 %, ping-pong in 4 steps: left, centre, right, centre
+    Settings s = basic(0.0, 0.5);
+    s.rangeMs = 800.0;
+    s.curves.c[kCurveDelay] = flat(0.125f);
+    s.pingPong = true;
+    const Response two = build(s);
+    s.steps = 2;
+    check(build(s).h == two.h, "steps 2: the classic ping-pong");
+    s.steps = 4;
+    const Response r = build(s);
+    const double c = std::cos(0.25 * M_PI);
+    const double wl[4] = { 1.0, c, 0.0, c }, wr[4] = { 0.0, c, 1.0, c };
+    for (int n = 0; n < 8; ++n)
+    {
+        const size_t at = static_cast<size_t>((n + 1) * 4800);
+        near(r.h[at], std::pow(0.5, n) * wl[n % 4], 1e-4, "steps 4: left of echo n");
+        near(r.h2[at], std::pow(0.5, n) * wr[n % 4], 1e-4, "steps 4: right of echo n");
+    }
+    Settings p = chirpy();
+    p.pingPong = true;
+    for (const int st : { 4, 6, 16 })
+    {
+        p.steps = st;
+        sameAsExplicit(p, "steps: closed form = echoes one by one");
+    }
+    p.steps = 8;
+    p.panCurve = true;
+    p.curves.c[kCurvePan] = line(0.5f, 0.0f);   // centre in the lows, the whole sweep in the highs
+    sameAsExplicit(p, "steps 8, pan curve: closed form = echoes one by one");
+    p.curves.c[kCurveDiffusion] = flat(0.3f);
+    sameAsExplicit(p, "steps 8, pan curve, diffusion: closed form = echoes one by one");
+    // cut short (feedback 95 %, 1 s) in 4 steps: the faded series of each class
+    Settings l = basic(0.0, 0.95);
+    l.curves.c[kCurveDelay] = flat(0.5f);
+    l.rangeMs = 2000.0;
+    l.pingPong = true;
+    l.steps = 4;
+    sameAsExplicit(l, "steps 4 cut short: closed form = echoes one by one", 1e-4);
+}
+
+static void testBounce()
+{
+    // 200 ms, feedback 50 %, bounce 1: each interval halved: 200, 300, 350, 375 ms...
+    Settings s = basic(0.0, 0.5);
+    s.rangeMs = 800.0;
+    s.curves.c[kCurveDelay] = flat(0.25f);
+    s.bounce = 1.0;
+    const Response r = build(s);
+    check(finite(r.h), "bounce: finite");
+    const double at[4] = { 0.2, 0.3, 0.35, 0.375 };
+    for (int n = 0; n < 4; ++n)
+        near(r.h[static_cast<size_t>(at[n] * s.fs)], std::pow(0.5, n), 1e-4, "bounce 1: echo n");
+    near(energy(r.h, static_cast<size_t>(0.41 * s.fs), r.h.size()), 0.0, 1e-8,
+         "bounce 1: nothing after 400 ms (the tails of the echoes between samples)");
+    // bounce -1: each interval doubled: 200, 600, 1400 ms
+    s.bounce = -1.0;
+    const Response w = build(s);
+    const double at2[3] = { 0.2, 0.6, 1.4 };
+    for (int n = 0; n < 3; ++n)
+        near(w.h[static_cast<size_t>(at2[n] * s.fs)], std::pow(0.5, n), 1e-4, "bounce -1: echo n");
+    // with all the rest: finite, two responses, the same every time
+    Settings c = chirpy();
+    c.bounce = 0.5;
+    c.swing = 0.66;
+    c.rise = true;
+    c.echoZero = true;
+    c.pingPong = true;
+    c.steps = 6;
+    c.panCurve = true;
+    c.curves.c[kCurvePan] = line(0.3f, 0.9f);
+    c.curves.c[kCurveDiffusion] = flat(0.5f);
+    const Response a = build(c), b = build(c);
+    check(finite(a.h) && finite(a.h2) && a.h2.size() == a.h.size(), "bounce with all patterns: finite");
+    check(a.h == b.h && a.h2 == b.h2, "bounce with all patterns: the same every time");
+}
+
 static void testSilence()
 {
     Settings s = basic(0.2, 0.5);
@@ -472,6 +699,72 @@ static void testDiffusion()
     check(cr.len.fadeStart > 0.0 && finite(cr.h) && finite(cr.h2), "diffusion cut short: faded, finite");
     const double end = energy(cr.h, n - static_cast<size_t>(0.5 * c.fs), n) / energy(cr.h, 0, n);
     check(end < 1e-7, "diffusion cut short: silent at the end", end, 1e-7);
+}
+
+static void testDiffusionClears()
+{
+    // Rain down; diffusion 0 with CLEARS: the response without diffusion, to the bit
+    Settings s = basic(0.0, 0.5);
+    s.curves.c[kCurveDelay] = line(0.6f, 0.1f);
+    const Response clean = build(s);
+    s.diffusionClears = true;
+    check(build(s).h == clean.h, "clears, diffusion 0: the response without diffusion");
+    for (const float d : { 0.3f, 0.9f, 1.0f })
+    {
+        s.curves.c[kCurveDiffusion] = flat(d);
+        const Response r = build(s);
+        check(r.h2.size() == r.h.size() && finite(r.h) && finite(r.h2), "clears: two finite responses");
+        double worst = 0.0;
+        for (double lo = 62.5; lo < 16000.0; lo *= 2.0)
+        {
+            const double e0 = bandEnergy(clean.h, lo, 2.0 * lo, s.fs);
+            for (const std::vector<float>* h : { &r.h, &r.h2 })
+                worst = std::max(worst, std::fabs(10.0 * std::log10(bandEnergy(*h, lo, 2.0 * lo, s.fs) / e0)));
+        }
+        check(worst < 1.0, "clears: energy of each octave kept (1 dB)", worst, 1.0);
+        const size_t first = static_cast<size_t>(0.08 * s.fs);
+        const double before = energy(r.h, 0, first) / energy(r.h, 0, r.h.size());
+        const double before0 = energy(clean.h, 0, first) / energy(clean.h, 0, clean.h.size());
+        check(before <= before0, "clears: nothing more before the first echo", before, before0);
+    }
+    // a pure delay of 100 ms, feedback 50 %, diffusion 0.6: clean amplitude of echo n
+    // 0.5^n (1 - beta 0.6^n), beta = 1 - sqrt(0.4): growing to the whole echo
+    Settings p = basic(0.0, 0.5);
+    p.rangeMs = 800.0;
+    p.curves.c[kCurveDelay] = flat(0.125f);
+    p.curves.c[kCurveDiffusion] = flat(0.6f);
+    p.diffusionClears = true;
+    const Response pr = build(p);
+    const double beta = 1.0 - std::sqrt(0.4);
+    for (int n = 0; n < 6; ++n)
+    {
+        const size_t at = static_cast<size_t>((n + 1) * 4800);
+        const double want = std::pow(0.5, n) * (1.0 - beta * std::pow(0.6, n));
+        near(pr.h[at], want, 0.02 * want + 2e-3, "clears 0.6: clean part of echo n");
+    }
+    // with echo 0 and ping-pong: echo 0 blurred too, on the left
+    p.echoZero = true;
+    p.pingPong = true;
+    const Response z = build(p);
+    near(z.h[0], 1.0 - beta, 0.02 + 2e-3, "clears, echo 0: echo 0 blurred");
+    near(z.h2[4800], 0.5 * (1.0 - beta * 0.6), 0.02 + 2e-3, "clears, echo 0, ping-pong: echo 1 on the right");
+    // cut short (2 s, feedback 95 %, diffusion 1 then 0.5): faded, finite, silent at the end
+    for (const float d : { 1.0f, 0.5f })
+    {
+        Settings c = basic(0.0, 0.95);
+        c.rangeMs = 2000.0;
+        c.curves.c[kCurveDelay] = flat(1.0f);
+        c.curves.c[kCurveDiffusion] = flat(d);
+        c.diffusionClears = true;
+        const Response cr = build(c);
+        const size_t n = cr.h.size();
+        check(cr.len.fadeStart > 0.0 && finite(cr.h) && finite(cr.h2), "clears cut short: faded, finite");
+        const double end = energy(cr.h, n - static_cast<size_t>(0.5 * c.fs), n) / energy(cr.h, 0, n);
+        check(end < 1e-7, "clears cut short: silent at the end", end, 1e-7);
+        if (d < 1.0f)
+            near(cr.h[static_cast<size_t>(20 * c.fs)], std::pow(0.95, 9) * (1.0 - (1.0 - std::sqrt(0.5)) * std::pow(0.5, 9)),
+                 1e-3, "clears cut short: echo 9 (at 20 s) clean");
+    }
 }
 
 static void testPan()
@@ -631,8 +924,14 @@ int main(int argc, char** argv)
     testCutShort();
     testPingPong();
     testZeroDelayBand();
+    testEchoZero();
+    testSwing();
+    testRise();
+    testSteps();
+    testBounce();
     testSilence();
     testDiffusion();
+    testDiffusionClears();
     testPan();
     testConvolver();
     testDucking();

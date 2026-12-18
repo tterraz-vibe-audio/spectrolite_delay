@@ -42,12 +42,20 @@ enum SpectroliteParam {
     kParamDuckThreshold,  // ducking threshold on the input peak, dBFS
     kParamDuckAttack,     // ducking attack, ms
     kParamDuckRelease,    // ducking release, ms
+    // after 1.1.0
+    kParamEchoZero,       // 1: the first echo at 0 (after the pre-delay), not at the delay
+    kParamDiffusionClears,  // 1: the first echoes blurred, the next ones clearer (0: the other way)
+    kParamSwing,          // echoes at odd places of the grid late, % (50: none, 66: triplets, 75)
+    kParamRise,           // 1: the echoes rise to the loudest, then nothing (0: they fall)
+    kParamSteps,          // ping-pong: a sweep over this many echoes (kSteps; 0: 2, the classic ping-pong)
+    kParamBounce,         // each interval x 2^-bounce, % (-100 .. 100; > 0: a bouncing ball)
     // outputs
     kParamMeterIn,        // input peak, dBFS
     kParamMeterWet,       // wet peak (after the ducking), dBFS
     kParamMeterOut,       // output peak, dBFS
     kParamTempoUsed,      // tempo of the delays with Sync: the host's, or Tempo, BPM
     kParamMeterDuck,      // cut of the delay by the ducking, dB (positive)
+    kParamHostTempo,      // tempo given by the host, BPM (0: none; TEMPO is then locked)
     kParamCount
 };
 
@@ -79,11 +87,18 @@ static const SpectroliteRange kSpectroliteRanges[kParamCount] = {
     {  -60.0f,     0.0f,   -30.0f },   // duck threshold, dBFS
     {    1.0f,   200.0f,    10.0f },   // duck attack, ms
     {   50.0f,  3000.0f,   300.0f },   // duck release, ms
+    {    0.0f,     1.0f,     0.0f },   // echo 0: off
+    {    0.0f,     1.0f,     0.0f },   // diffusion clears: off (grows)
+    {   50.0f,    75.0f,    50.0f },   // swing, % (50: none)
+    {    0.0f,     1.0f,     0.0f },   // rise: off
+    {    0.0f,     5.0f,     0.0f },   // steps: 2
+    { -100.0f,   100.0f,     0.0f },   // bounce, % (0: none)
     {  -60.0f,     6.0f,   -60.0f },   // meter in
     {  -60.0f,     6.0f,   -60.0f },   // meter wet
     {  -60.0f,     6.0f,   -60.0f },   // meter out
     {    0.0f,   240.0f,   120.0f },   // tempo used
     {    0.0f,    30.0f,     0.0f },   // meter duck, dB
+    {    0.0f,   999.0f,     0.0f },   // host tempo, BPM (0: none)
 };
 
 static const float kLowCutOff = 20.0f;       // low cut at its minimum: no filter
@@ -94,6 +109,10 @@ static const float kLevelOff = -60.0f;       // dry and wet faders at their mini
 static const double kBeatRanges[] = { 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0 };
 static const char* const kBeatNames[] = { "1/4", "1/2", "1", "2", "4", "8", "16" };
 static const int kBeatCount = 7;
+// ping-pong in steps: echoes per sweep (left to right and back)
+static const int kSteps[] = { 2, 4, 6, 8, 12, 16 };
+static const char* const kStepNames[] = { "2", "4", "6", "8", "12", "16" };
+static const int kStepCount = 6;
 // steps of the delays with Sync, beats (0: none)
 static const double kGrids[] = { 0.0, 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.5, 1.0 };
 static const char* const kGridNames[] = { "off", "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4" };
@@ -112,7 +131,9 @@ static inline int lookAheadSamples(const double fs) { return static_cast<int>(st
 static inline bool isIRParam(const int i)
 {
     return i == kParamRange || i == kParamSync || i == kParamBeats || i == kParamGrid || i == kParamTempo
-        || i == kParamSmooth || i == kParamPingPong || i == kParamPanCurve;
+        || i == kParamSmooth || i == kParamPingPong || i == kParamPanCurve || i == kParamEchoZero
+        || i == kParamDiffusionClears || i == kParamSwing || i == kParamRise || i == kParamSteps
+        || i == kParamBounce;
 }
 
 // States saved with the project: the A/B sets (written by the UI, ignored by the DSP) and the curves
@@ -206,6 +227,12 @@ static inline spectrolite::Settings settings(const float* const p, const spectro
     s.pingPong = p[kParamPingPong] > 0.5f;
     s.panCurve = p[kParamPanCurve] > 0.5f;
     s.lookAhead = lookAheadSamples(fs) / fs;
+    s.echoZero = p[kParamEchoZero] > 0.5f;
+    s.diffusionClears = p[kParamDiffusionClears] > 0.5f;
+    s.swing = 0.01 * p[kParamSwing];
+    s.rise = p[kParamRise] > 0.5f;
+    s.steps = kSteps[choice(p[kParamSteps], kStepCount)];
+    s.bounce = 0.01 * p[kParamBounce];
     return s;
 }
 
@@ -276,7 +303,10 @@ static inline bool operator==(const spectrolite::Settings& a, const spectrolite:
 {
     return a.curves == b.curves && a.rangeMs == b.rangeMs && a.sync == b.sync && a.rangeBeats == b.rangeBeats
         && a.gridBeats == b.gridBeats && a.bpm == b.bpm && a.smooth == b.smooth && a.maxLength == b.maxLength
-        && a.fs == b.fs && a.pingPong == b.pingPong && a.panCurve == b.panCurve && a.lookAhead == b.lookAhead;
+        && a.fs == b.fs && a.pingPong == b.pingPong && a.panCurve == b.panCurve && a.lookAhead == b.lookAhead
+        && a.echoZero == b.echoZero && a.diffusionClears == b.diffusionClears
+        && a.swing == b.swing && a.rise == b.rise && a.steps == b.steps && a.bounce == b.bounce
+        && a.forceExplicit == b.forceExplicit;
 }
 
 // ------------------------------------------------------------------------------------------------

@@ -303,6 +303,22 @@ int main(int argc, char** argv)
                       { { kParamLink, 0.0f }, { kParamDry, -60.0f }, { kParamWet, 0.0f }, { kParamMix, 20.0f } },
                       rain, "", 0.0 });
     cases.push_back({ "ping-pong", { { kParamMix, 100.0f }, { kParamPingPong, 1.0f } }, rain, "", 0.0 });
+    cases.push_back({ "echo 0, ping-pong, pre-delay", { { kParamMix, 100.0f }, { kParamEchoZero, 1.0f },
+                      { kParamPingPong, 1.0f }, { kParamPreDelay, 40.0f } }, rain, "", 0.0 });
+    cases.push_back({ "diffusion clears, echo 0, ping-pong", { { kParamMix, 100.0f }, { kParamDiffusionClears, 1.0f },
+                      { kParamEchoZero, 1.0f }, { kParamPingPong, 1.0f } },
+                      "delay=0:0.6:0 1:0.1:0|feedback=0:0.5:0 1:0.5:0|diffusion=0:0.2:0 1:0.8:0", "", 0.0, true });
+    cases.push_back({ "swing 66 %, bounce +30 %, ping-pong in 4 steps, pan curve",
+                      { { kParamMix, 100.0f }, { kParamSwing, 66.0f }, { kParamBounce, 30.0f }, { kParamPingPong, 1.0f },
+                        { kParamSteps, 1.0f }, { kParamPanCurve, 1.0f } },
+                      "delay=0:0.5:0 1:0.3:0|feedback=0:0.6:0 1:0.6:0|pan=0:0.3:0 1:0.9:0", "", 0.0, true });
+    cases.push_back({ "rise, swing 60 %, Sync at the host's tempo", { { kParamMix, 100.0f }, { kParamRise, 1.0f },
+                      { kParamSwing, 60.0f }, { kParamSync, 1.0f } }, rain, "", 120.0 });
+    cases.push_back({ "bounce -40 %, diffusion clears, echo 0", { { kParamMix, 100.0f }, { kParamBounce, -40.0f },
+                      { kParamDiffusionClears, 1.0f }, { kParamEchoZero, 1.0f } },
+                      "delay=0:0.3:0 1:0.1:0|feedback=0:0.5:0 1:0.5:0|diffusion=0:0.2:0 1:0.7:0", "", 0.0, true });
+    cases.push_back({ "echo 0, Sync at the host's tempo, ducking", { { kParamMix, 100.0f }, { kParamEchoZero, 1.0f },
+                      { kParamSync, 1.0f }, { kParamDuck, 20.0f } }, rain, "", 150.0 });
     cases.push_back({ "ping-pong, pre-delay, changed while running",
                       { { kParamMix, 50.0f }, { kParamPingPong, 1.0f }, { kParamPreDelay, 40.0f } }, "", rain, 0.0 });
     const std::string washed = rain + "|diffusion=0:0:0 1:1:0";

@@ -8,7 +8,9 @@
  * drawn by the user (Curve.hpp), echo n (n = 0, 1, ...) of frequency f comes at (n + 1) tau(f)
  * with the level a(f) g(f)^n:
  *   H(f) = A(f) e^{-j phi(f)} / (1 - g(f) e^{-j phi(f)}),   phi(f) = 2 pi int_0^f tau(v) dv,
- * so that the group delay of echo n is exactly (n + 1) tau(f).  A(f) is the minimum-phase filter
+ * so that the group delay of echo n is exactly (n + 1) tau(f).  With echoZero, the whole series one
+ * step earlier: echo n at n tau(f), the first one at t = 0 (H without the first e^{-j phi}: the
+ * level A alone, then the echoes); everything else (levels, parities, diffusion, pan) the same.  A(f) is the minimum-phase filter
  * of magnitude a(f) (real cepstrum; a(f) flat: A = a, no phase): like an analog equaliser, it
  * rings after the echo, never before it (a sharp edge of a(f) only delays a little the
  * frequencies around it).
@@ -42,7 +44,13 @@
  * (a gamma kernel: the energy starts at the echo and spreads after it, all of it kept) whose time constant
  * sigma = kDiffuseSpread d sqrt(tau t) grows along the response: the first echoes stay put, the
  * later ones melt into a continuous tail.  The energy of each echo is kept: diffusion changes the
- * texture, not the length nor the level.  Frames of random phase (fixed seeds, the same on every
+ * texture, not the length nor the level.
+ * With diffusionClears, the other way round: the first echoes blurred, the next ones clearer and
+ * clearer.  The clean amplitude of echo n is 1 - beta d^n (beta = 1 - sqrt(1 - d): echo 0 keeps
+ * 1 - d of its energy clean, as in the other way; then a blurred part of about d^(n+1), slightly
+ * more), so that the clean echoes are two geometric series, S(q) - beta S(q d); the rest of the
+ * energy, a^2 g^2n (1 - (1 - beta d^n)^2), becomes noise, spread with the time constant of the
+ * first echoes, sigma = kDiffuseSpread d tau, for all of them.  Frames of random phase (fixed seeds, the same on every
  * computer) shaped by the square root of that power, overlapped and added; a different noise left
  * and right (a wide tail by itself); with pingPong, the energy of the even echoes left, the odd
  * ones right.  The fade of a response cut short applies to it too.
@@ -90,7 +98,18 @@ struct Settings {
     bool pingPong = false;     // two responses: the even echoes (0, 2, ...) and the odd ones
     bool panCurve = false;     // the pan curve used (otherwise the neutral pan, neutralPan)
     double lookAhead = 0.0;    // s: the whole response later by this (room for what comes before t = 0)
+    bool echoZero = false;     // echo n at n tau (the first at 0), not (n + 1) tau
+    bool diffusionClears = false;   // the first echoes blurred, the next ones clearer (not the other way)
+    // patterns of the echoes (after 1.1.0; the defaults: none)
+    double swing = 0.5;        // 0.5 .. 0.75: the echoes at odd places of the grid late by 2 swing - 1 of an interval
+    bool rise = false;         // the series the other way: rising to its loudest echo, then nothing
+    int steps = 2;             // pingPong: echo n at p cos(2 pi n / steps) (2: the classic ping-pong); even
+    double bounce = 0.0;       // -1 .. 1: each interval x 2^-bounce (> 0: a bouncing ball, < 0: slowing down)
+    bool forceExplicit = false;   // tests: the echoes summed one by one even where a closed form exists
 };
+
+// echo n comes at (n + first) tau
+static inline double firstEcho(const Settings& s) { return s.echoZero ? 0.0 : 1.0; }
 
 // delay of a curve value y, s
 static inline double delaySeconds(const Settings& s, const double y)
@@ -185,6 +204,13 @@ static inline double diffuseSpread(const double d, const double tau, const doubl
 {
     return kDiffuseSpread * d * std::sqrt(tau * std::max(t, tau));
 }
+// the same with the settings: with diffusionClears, that of the first echoes all along
+static inline double diffuseSpread(const Settings& s, const double d, const double tau, const double t)
+{
+    return diffuseSpread(d, tau, s.diffusionClears ? tau : t);
+}
+// diffusionClears: clean amplitude of echo n = 1 - beta d^n
+static inline double clearsBeta(const double d) { return 1.0 - std::sqrt(std::max(0.0, 1.0 - d)); }
 
 // pan: balance of a stereo pair (centre: 0 dB both sides), and a point source at x (ping-pong)
 static inline void balanceGains(const double p, double& gl, double& gr)
@@ -202,15 +228,113 @@ static inline void pointGains(const double x, double& gl, double& gr)
 static inline double evenPosition(const double p) { return p; }
 static inline double oddPosition(const double p) { return -p; }
 
-// gain of the pan for output ch (0 left, 1 right) and echoes of parity par (pingPong) at pan p
-static inline double panGain(const bool pingPong, const int ch, const int par, const double p)
+// ping-pong in steps: position of the echoes of class c (n = c mod steps) at pan p
+static inline double stepPosition(const int steps, const int c, const double p)
+{
+    if (steps <= 2)
+        return c == 0 ? evenPosition(p) : oddPosition(p);
+    return p * std::cos(2.0 * M_PI * c / steps);
+}
+
+// gain of the pan for output ch (0 left, 1 right) and echoes of class c (pingPong: n = c mod
+// steps; parity with the classic ping-pong) at pan p
+static inline double panGain(const bool pingPong, const int ch, const int c, const double p, const int steps = 2)
 {
     double gl, gr;
     if (pingPong)
-        pointGains(par == 0 ? evenPosition(p) : oddPosition(p), gl, gr);
+        pointGains(stepPosition(steps, c, p), gl, gr);
     else
         balanceGains(p, gl, gr);
     return ch == 0 ? gl : gr;
+}
+
+static const int kMaxClasses = 16;           // classes of echoes summed apart (steps; parity of the swing)
+static const int kMaxExplicit = 256;         // most echoes summed one by one (bounce)
+static constexpr double kMinInterval = 5e-4; // s: a bouncing ball stops there (at the longest delay)
+static constexpr double kRiseDb = -60.0;     // rise: from this to the loudest echo
+
+// Patterns of the echoes, the same at every frequency: echo n comes at coef(n) tau(f), with the
+// level a(f) g(f)^n, or with rise g(f)^(riseN - 1 - n) for n < riseN (nothing after).
+//   coef(n) = c(k) + shift r^k (k odd),  k = n + first,  c(k) = k (r = 1) or (1 - r^k) / (1 - r):
+// the interval from place k to k + 1 is r^k tau (bounce), the echoes at odd places late by the
+// swing.  Without bounce, each class of echoes (n mod classes) is a geometric series (closed forms);
+// with it, the echoes are summed one by one (at most kMaxExplicit).
+struct Pattern {
+    int first = 1;          // place of echo 0 on the grid (0: AT 0)
+    double shift = 0.0;     // swing: 2 swing - 1 of an interval
+    double r = 1.0;         // bounce: ratio of an interval to the one before
+    bool rise = false;
+    int riseN = 0;          // rise: number of echoes (the loudest is riseN - 1)
+    int panClasses = 1;     // steps with pingPong, otherwise 1
+    int classes = 1;        // classes summed apart: panClasses, or 2 with the swing alone
+    bool explicitSum = false;
+    int limit = 1 << 30;    // most echoes
+    bool any = false;       // a pattern other than the plain series (swing, rise, bounce)
+    std::vector<double> coefs;   // explicitSum: coef(n), n < limit
+
+    double coef(const int n) const
+    {
+        const int k = n + first;
+        if (r == 1.0)
+        {
+            const double c = k;
+            return shift > 0.0 && (k & 1) ? c + shift : c;
+        }
+        const double rk = std::pow(r, k);
+        const double c = (1.0 - rk) / (1.0 - r);
+        return shift > 0.0 && (k & 1) ? c + shift * rk : c;
+    }
+    // level of echo n relative to a (before the diffusion)
+    double gain(const double g, const int n) const
+    {
+        if (!rise)
+            return std::pow(g, n);
+        if (n >= riseN)
+            return 0.0;
+        return std::pow(g, riseN - 1 - n);
+    }
+    // swung class (of a closed form): the echoes of class c at odd places of the grid
+    bool swung(const int c) const { return shift > 0.0 && ((c + first) & 1); }
+};
+
+static inline Pattern patternOf(const Settings& s, const Profiles& p)
+{
+    Pattern pt;
+    pt.first = s.echoZero ? 0 : 1;
+    pt.shift = std::min(0.5, std::max(0.0, 2.0 * s.swing - 1.0));
+    pt.r = s.bounce == 0.0 ? 1.0 : std::pow(2.0, -std::min(1.0, std::max(-1.0, s.bounce)));
+    pt.panClasses = s.pingPong ? std::min(kMaxClasses, std::max(2, s.steps)) : 1;
+    pt.classes = pt.shift > 0.0 && pt.panClasses == 1 ? 2 : pt.panClasses;
+    pt.explicitSum = pt.r != 1.0 || s.forceExplicit;
+    pt.any = pt.shift > 0.0 || s.rise || pt.r != 1.0;
+    const double tauMax = *std::max_element(p.tau.begin(), p.tau.end());
+    if (pt.explicitSum)
+    {
+        pt.limit = kMaxExplicit;
+        if (pt.r < 1.0 && tauMax > 0.0)   // the intervals shrink: stop under kMinInterval
+            pt.limit = std::min(pt.limit, 1 + static_cast<int>(std::ceil(std::log(kMinInterval / tauMax) / std::log(pt.r))));
+        pt.limit = std::max(pt.limit, 1);
+    }
+    if (s.rise)
+    {
+        // as many echoes as the slowest band takes to fall by kRiseDb: all bands at their loudest
+        // on the same echo; the loudest before the fade of a response cut short
+        pt.rise = true;
+        const double gMax = *std::max_element(p.g.begin(), p.g.end());
+        int n = gMax > 0.0 ? static_cast<int>(std::floor(std::log(std::pow(10.0, kRiseDb / 20.0)) / std::log(gMax))) + 1 : 1;
+        n = std::max(1, std::min(n, pt.limit));
+        const double latest = s.maxLength - std::min(0.25 * s.maxLength, kMaxFade) - 0.1;
+        while (n > 1 && pt.coef(n - 1) * tauMax > latest)
+            --n;
+        pt.riseN = n;
+    }
+    if (pt.explicitSum)
+    {
+        pt.coefs.resize(static_cast<size_t>(pt.limit));
+        for (int n = 0; n < pt.limit; ++n)
+            pt.coefs[static_cast<size_t>(n)] = pt.coef(n);
+    }
+    return pt;
 }
 
 struct Length {
@@ -231,15 +355,37 @@ static inline Length lengthOf(const Settings& s, const Profiles& p)
     }
     r.silent = false;
     const double thresh = amax * std::pow(10.0, kFloorDb / 20.0);
+    const Pattern pt = patternOf(s, p);
     double t = 0.0;
     for (int i = 0; i < kGrid; ++i)
     {
         if (p.a[i] <= thresh)
             continue;
-        const double n = p.g[i] > 0.0 ? std::floor(std::log(thresh / p.a[i]) / std::log(p.g[i])) : 0.0;
-        double ti = (n + 1.0) * p.tau[i];
+        double ti;
+        if (!pt.any)
+        {
+            const double n = p.g[i] > 0.0 ? std::floor(std::log(thresh / p.a[i]) / std::log(p.g[i])) : 0.0;
+            ti = (n + firstEcho(s)) * p.tau[i];
+        }
+        else if (pt.rise)   // the loudest echo is the last
+            ti = pt.coef(pt.riseN - 1) * p.tau[i];
+        else
+        {
+            // the last echo above the threshold (the levels fall), at most the limit, or 4 times the
+            // longest response further
+            ti = 0.0;
+            for (int n = 0; n < pt.limit; ++n)
+            {
+                const double tn = pt.coef(n) * p.tau[i];
+                if (p.a[i] * pt.gain(p.g[i], n) < thresh || tn > 4.0 * s.maxLength)
+                    break;
+                ti = tn;
+                if (p.g[i] <= 0.0)
+                    break;
+            }
+        }
         if (p.d[i] > 0.0)   // the diffuse tail goes on after the last echo
-            ti += 6.0 * diffuseSpread(p.d[i], p.tau[i], ti);
+            ti += 6.0 * diffuseSpread(s, p.d[i], p.tau[i], ti);
         t = std::max(t, ti);
     }
     r.natural = t + 0.05 + 0.02 * t;
@@ -316,24 +462,36 @@ static inline void minimumPhase(Fft& fft, const std::vector<double>& mag)
     fft.forward();    // log of the minimum-phase spectrum
 }
 
-// Sums of the echoes n = p, p + d, p + 2d, ... (d = 1: all, p = 0; d = 2: p = 0 and 1) of
-// weight q^n w_n, q = g e^{-j phi}: w_n = 1, or with a fade from Tf (lambda > 0), w_n = 1 for the
-// echoes before n0 = floor(Tf / tau) and w0 r^(n - n0) from n0 on (r = e^{-lambda tau},
-// w0 = e^{-lambda ((n0 + 1) tau - Tf)}): two geometric series.  S[p] for p < d.
-static inline void echoSums(const std::complex<double> q, const double g, const double phi, const double tau,
-                            const int d, const double Tf, const double lambda, std::complex<double> S[2])
+// z^n, n small
+static inline std::complex<double> ipow(const std::complex<double> z, const int n)
 {
-    const std::complex<double> qd = d == 1 ? q : q * q;
+    std::complex<double> r = 1.0;
+    for (int i = 0; i < n; ++i)
+        r *= z;
+    return r;
+}
+
+// Sums of the echoes n = p, p + d, p + 2d, ... (d = 1: all, p = 0; d = 2: p = 0 and 1; up to
+// kMaxClasses) of weight q^n w_n, q = g e^{-j phi}: w_n = 1, or with a fade from Tf (lambda > 0),
+// w_n = 1 for the echoes before n0 = floor(Tf / tau) and w0 r^(n - n0) from n0 on
+// (r = e^{-lambda tau}, w0 = e^{-lambda ((n0 + 1) tau - Tf)}): two geometric series.  S[p] for p < d.
+static inline void echoSums(const std::complex<double> q, const double g, const double phi, const double tau,
+                            const int d, const double Tf, const double lambda, std::complex<double>* S)
+{
+    const std::complex<double> qd = d == 1 ? q : d == 2 ? q * q : ipow(q, d);
     const std::complex<double> one = 1.0 / (1.0 - qd);
     S[0] = one;
-    S[1] = q * one;
+    if (d > 1)
+        S[1] = q * one;
+    for (int p = 2; p < d; ++p)
+        S[p] = S[p - 1] * q;
     if (lambda <= 0.0 || tau <= 0.0)
         return;
     if (g <= 0.0)   // the only echo, n = 0, at tau
     {
         if (Tf < tau)
             S[0] = std::exp(-lambda * (tau - Tf));
-        return;
+        return;   // the others: q^p / (1 - q^d) = 0
     }
     const double n0 = std::floor(Tf / tau);
     const double gn0 = std::pow(g, n0);
@@ -341,7 +499,7 @@ static inline void echoSums(const std::complex<double> q, const double g, const 
         return;
     const double r = std::exp(-lambda * tau), w0 = std::exp(-lambda * ((n0 + 1.0) * tau - Tf));
     const std::complex<double> qr = q * r;
-    const std::complex<double> tail = w0 / (1.0 - (d == 1 ? qr : qr * qr));
+    const std::complex<double> tail = w0 / (1.0 - (d == 1 ? qr : d == 2 ? qr * qr : ipow(qr, d)));
     for (int p = 0; p < d; ++p)
     {
         const double heads = n0 > p ? std::ceil((n0 - p) / d) : 0.0;   // echoes n = p (mod d) before n0
@@ -349,8 +507,83 @@ static inline void echoSums(const std::complex<double> q, const double g, const 
         // q^(d heads), the phase reduced first (large n)
         const std::complex<double> qh = (d * heads == n0 ? gn0 : std::pow(g, d * heads))
                                         * std::polar(1.0, -std::fmod(d * heads * phi, 2.0 * M_PI));
-        const std::complex<double> qp = p == 0 ? std::complex<double>(1.0) : q;   // q^p
+        const std::complex<double> qp = p == 0 ? std::complex<double>(1.0) : p == 1 ? q : ipow(q, p);   // q^p
         S[p] = qp * (1.0 - qh) * one + (n1 == n0 ? qp * qh * tail : qp * qh * tail * std::pow(r, n1 - n0));
+    }
+}
+
+// Finite sums (rise) of the echoes n = c, c + d, ... < N of weight exp(lnA + n lnB) e^{-j n phi}:
+// S[c] for c < d.  Summed from the largest term (n = 0 if lnB <= 0, n = N - 1 otherwise: the
+// ratio of the series then at most 1 in magnitude); term by term where the ratio comes too close
+// to 1 (the closed form loses its precision there).
+static inline void finiteSums(const double lnA, const double lnB, const double phi, const int N, const int d,
+                              std::complex<double>* S)
+{
+    const double twoPi = 2.0 * M_PI;
+    const bool back = lnB > 0.0;
+    const double lnR = back ? -lnB : lnB;    // magnitude of the ratio, log
+    const double sgn = back ? 1.0 : -1.0;     // its phase: -phi forwards, +phi backwards
+    for (int c = 0; c < d; ++c)
+    {
+        S[c] = 0.0;
+        if (c >= N)
+            continue;
+        // the first term of the class in the order of the sum, and how many
+        const int m0 = back ? (N - 1 - c) % d : c;   // backwards: m = N - 1 - n
+        const int count = (N - 1 - (back ? m0 : c)) / d + 1;
+        const int n0 = back ? N - 1 - m0 : c;
+        const double lead = std::exp(lnA + n0 * lnB);
+        const std::complex<double> first = lead * std::polar(1.0, -std::fmod(n0 * phi, twoPi));
+        const std::complex<double> rd = std::exp(d * lnR) * std::polar(1.0, sgn * std::fmod(d * phi, twoPi));
+        if (std::abs(1.0 - rd) > 1e-6)
+        {
+            const std::complex<double> rn = std::exp(count * d * lnR)
+                                            * std::polar(1.0, sgn * std::fmod(count * d * phi, twoPi));
+            S[c] = first * (1.0 - rn) / (1.0 - rd);
+        }
+        else
+        {
+            std::complex<double> t = first;
+            for (int i = 0; i < count; ++i, t *= rd)
+                S[c] += t;
+        }
+    }
+}
+
+// rise (closed forms): the clean echoes g^(N - 1 - n) (diffusion: x keep^(n + 1), or x (1 - beta d^n)),
+// S[c] for c < classes; with the diffusion growing, keep (of n + 1) put into base as for the falling series
+static inline void riseSums(const Settings& s, const Pattern& pt, const double g, const double d, const double phi,
+                            const int classes, std::complex<double>* S, std::complex<double>& base)
+{
+    const int N = pt.riseN;
+    const bool diffuse = d > 0.0, clears = diffuse && s.diffusionClears;
+    const double keep = diffuse && !clears ? std::sqrt(1.0 - d) : 1.0;
+    if (diffuse && !clears)
+        base *= keep;
+    if (keep <= 0.0)   // all diffuse
+    {
+        for (int c = 0; c < classes; ++c)
+            S[c] = 0.0;
+        return;
+    }
+    if (g <= 1e-12)   // the loudest echo alone (the others below -240 dB)
+    {
+        const double beta = clears ? clearsBeta(d) : 0.0;
+        const double amp = clears ? 1.0 - beta * std::pow(d, N - 1) : std::pow(keep, N - 1);
+        for (int c = 0; c < classes; ++c)
+            S[c] = 0.0;
+        S[(N - 1) % classes] = amp * std::polar(1.0, -std::fmod((N - 1) * phi, 2.0 * M_PI));
+        return;
+    }
+    const double lnG = std::log(g), lnA = (N - 1) * lnG;
+    finiteSums(lnA, std::log(keep) - lnG, phi, N, classes, S);
+    if (clears && d > 0.0)
+    {
+        std::complex<double> S2[kMaxClasses];
+        finiteSums(lnA, std::log(d) - lnG, phi, N, classes, S2);
+        const double beta = clearsBeta(d);
+        for (int c = 0; c < classes; ++c)
+            S[c] -= beta * S2[c];
     }
 }
 
@@ -358,31 +591,149 @@ static const int kPanFft = 32768;   // grid of the minimum-phase filters of the 
 
 // minimum-phase filter on the N / 2 + 1 bins of a response of rate fs, of magnitude gain(f) (a
 // smooth function of the log frequency): computed on kPanFft points, its log spectrum (log of the
-// magnitude, continuous phase) interpolated linearly
+// magnitude, continuous phase) interpolated linearly at each bin (at(k): kept small, one per class
+// of echoes and output)
+struct MinimumPhaseFilter {
+    std::vector<std::complex<float>> lg;
+    double step = 1.0;
+    int h = 0;
+    std::complex<float> at(const int k) const
+    {
+        const double x = k * step;
+        const int i = std::min(h - 1, static_cast<int>(x));
+        const float v = static_cast<float>(x - i);
+        return std::exp(lg[i] + v * (lg[i + 1] - lg[i]));
+    }
+};
+
 template <class Gain>
-static inline std::vector<std::complex<float>> minimumPhaseFilter(const int N, const double fs, Gain gain)
+static inline MinimumPhaseFilter minimumPhaseFilter(const int N, const double fs, Gain gain)
 {
-    const int n = std::min(N, kPanFft), h = n / 2, H = N / 2;
+    const int n = std::min(N, kPanFft), h = n / 2;
     Fft small(n);
     std::vector<double> mag(h + 1);
     for (int k = 0; k <= h; ++k)
         mag[k] = gain(k * fs / n);
     minimumPhase(small, mag);
-    std::vector<std::complex<float>> lg(h + 1);
-    lg[0] = small.buf[0];
-    lg[h] = small.buf[1];
+    MinimumPhaseFilter f;
+    f.lg.resize(h + 1);
+    f.lg[0] = small.buf[0];
+    f.lg[h] = small.buf[1];
     for (int k = 1; k < h; ++k)
-        lg[k] = std::complex<float>(small.buf[2 * k], small.buf[2 * k + 1]);
-    std::vector<std::complex<float>> f(H + 1);
-    const double step = static_cast<double>(n) / N;
-    for (int k = 0; k <= H; ++k)
-    {
-        const double x = k * step;
-        const int i = std::min(h - 1, static_cast<int>(x));
-        const float v = static_cast<float>(x - i);
-        f[k] = std::exp(lg[i] + v * (lg[i + 1] - lg[i]));
-    }
+        f.lg[k] = std::complex<float>(small.buf[2 * k], small.buf[2 * k + 1]);
+    f.step = static_cast<double>(n) / N;
+    f.h = h;
     return f;
+}
+
+// e^{-j 2 pi x}, x >= 0 in turns (reduced here; bounded to 1e9): Taylor series of the half angle, then
+// doubled; error about 1e-9, far under the float of the response; no branch, no floor (vectorised
+// with SSE2 alone)
+static inline void turnPhasor(const double x, double& re, double& im)
+{
+    const double xr = std::min(x, 1e9);   // (past that, a phase without meaning: bands of delay 0, bounce < 0)
+    const double f = xr - static_cast<double>(static_cast<int>(xr + 0.5));   // -0.5 .. 0.5 turn
+    const double t = M_PI * f, t2 = t * t;       // the half angle, -pi/2 .. pi/2
+    const double sn = t * (1.0 + t2 * (-1.0 / 6.0 + t2 * (1.0 / 120.0 + t2 * (-1.0 / 5040.0 + t2 * (1.0 / 362880.0
+                      + t2 * (-1.0 / 39916800.0 + t2 * (1.0 / 6227020800.0)))))));
+    const double cs = 1.0 + t2 * (-0.5 + t2 * (1.0 / 24.0 + t2 * (-1.0 / 720.0 + t2 * (1.0 / 40320.0
+                      + t2 * (-1.0 / 3628800.0 + t2 * (1.0 / 479001600.0))))));
+    re = cs * cs - sn * sn;
+    im = -2.0 * sn * cs;
+}
+
+static const int kExplicitBlock = 1024;   // bins summed together, echo by echo
+
+// The echoes summed one by one (Pattern; bounce) over count bins of phase phi (of tau), delay tau,
+// feedback g, diffusion d (nullptr: none): the real and imaginary parts of the classes of positions
+// c < pt.panClasses, at re[c * count + j], im[...]; the level, the look-ahead and the pan left out.
+// Faded from Tf (lambda > 0) at the true time of each echo.  Echo by echo over the bins (the
+// phasors computed together), the levels by products: falling, from echo 0, until every bin is
+// under -120 dB or past the response; rising, from the loudest down.
+static inline void explicitBlock(const Settings& s, const Pattern& pt, const int count, const double* phi,
+                                 const double* tau, const double* g, const double* d, const double Tf,
+                                 const double lambda, const double length, double* re, double* im)
+{
+    const int C = pt.panClasses;
+    std::fill(re, re + C * count, 0.0);
+    std::fill(im, im + C * count, 0.0);
+    double gn[kExplicitBlock], kn[kExplicitBlock], dn[kExplicitBlock], beta[kExplicitBlock], keep[kExplicitBlock],
+        dk[kExplicitBlock];
+    bool clears[kExplicitBlock];
+    for (int j = 0; j < count; ++j)
+    {
+        dk[j] = d ? d[j] : 0.0;
+        clears[j] = dk[j] > 0.0 && s.diffusionClears;
+        beta[j] = clears[j] ? clearsBeta(dk[j]) : 0.0;
+        keep[j] = dk[j] > 0.0 && !clears[j] ? std::sqrt(1.0 - dk[j]) : 1.0;
+        gn[j] = 1.0;
+    }
+    const double inv2Pi = 0.5 / M_PI;
+    if (pt.rise)
+    {
+        const int end = std::min(pt.riseN, pt.limit);
+        for (int n = end - 1; n >= 0; --n)   // the loudest first: g^(N - 1 - n) by products
+        {
+            const double c = pt.coefs[static_cast<size_t>(n)];
+            double* const r = re + (n % C) * count;
+            double* const i = im + (n % C) * count;
+            for (int j = 0; j < count; ++j)
+            {
+                const double t = c * tau[j];
+                double amp = gn[j];
+                if (dk[j] > 0.0)
+                    amp *= clears[j] ? 1.0 - beta[j] * std::pow(dk[j], n) : std::pow(keep[j], n + 1);
+                if (lambda > 0.0 && t > Tf)
+                    amp *= std::exp(-lambda * (t - Tf));
+                if (t > length)
+                    amp = 0.0;
+                double pr, pi;
+                turnPhasor(c * phi[j] * inv2Pi, pr, pi);
+                r[j] += amp * pr;
+                i[j] += amp * pi;
+                gn[j] *= g[j];
+            }
+        }
+        return;
+    }
+    for (int j = 0; j < count; ++j)
+    {
+        kn[j] = clears[j] ? 1.0 : keep[j];
+        dn[j] = 1.0;
+    }
+    // the clean part of echo n: kn (= keep^(n + 1)) growing, or 1 - beta dn clearing: clean = kn - beta dn,
+    // with kn = 1 and keep = 1 when clearing, beta = 0 otherwise
+    for (int j = 0; j < count; ++j)
+        if (clears[j])
+            keep[j] = 1.0;
+    double fade[kExplicitBlock];
+    for (int n = 0; n < pt.limit; ++n)
+    {
+        const double c = pt.coefs[static_cast<size_t>(n)];
+        double* const __restrict r = re + (n % C) * count;
+        double* const __restrict i = im + (n % C) * count;
+        double alive = 0.0;
+        for (int j = 0; j < count; ++j)   // -120 dB, or past the response: the series ends there
+            alive += (c * tau[j] <= length && (n == 0 || gn[j] >= 1e-6)) ? 1.0 : 0.0;
+        if (alive == 0.0)   // later echoes: later still, and quieter
+            break;
+        if (lambda > 0.0)
+            for (int j = 0; j < count; ++j)
+                fade[j] = std::exp(-lambda * std::max(0.0, c * tau[j] - Tf));
+        for (int j = 0; j < count; ++j)
+        {
+            const double t = c * tau[j];
+            const double on = (t <= length && (n == 0 || gn[j] >= 1e-6)) ? 1.0 : 0.0;
+            const double amp = on * gn[j] * (kn[j] - beta[j] * dn[j]) * (lambda > 0.0 ? fade[j] : 1.0);
+            double pr, pi;
+            turnPhasor(c * phi[j] * inv2Pi, pr, pi);
+            r[j] += amp * pr;
+            i[j] += amp * pi;
+            gn[j] *= g[j];
+            kn[j] *= keep[j];
+            dn[j] *= dk[j];
+        }
+    }
 }
 
 // random generator of the diffuse part (SplitMix64: the same numbers on every computer)
@@ -399,8 +750,8 @@ struct SplitMix {
 };
 
 // adds the diffuse part (header of the file) to the two outputs
-static inline void addDiffuse(const Settings& s, const Profiles& p, const Length& len, const double Tf,
-                              const double lambda, const bool pan, std::vector<float>* const outs[2])
+static inline void addDiffuse(const Settings& s, const Profiles& p, const Pattern& pt, const Length& len,
+                              const double Tf, const double lambda, const bool pan, std::vector<float>* const outs[2])
 {
     const double fs = s.fs;
     const int n = static_cast<int>(outs[0]->size());
@@ -413,12 +764,12 @@ static inline void addDiffuse(const Settings& s, const Profiles& p, const Length
     auto start = [&](const int m) { return m * hop - (Nf - hop); };
     const double c0 = (start(0) + 0.5 * Nf) / fs;   // centre of frame 0, s
     const bool pp = s.pingPong;
-    const int parities = pp ? 2 : 1;
+    const int parities = pt.panClasses;   // classes of positions: 2 for the classic ping-pong, steps
 
     // power per sample of each output, frame x bin
     std::vector<float> P[2] = { std::vector<float>(static_cast<size_t>(M) * B, 0.0f),
                                 std::vector<float>(static_cast<size_t>(M) * B, 0.0f) };
-    std::vector<double> env[2] = { std::vector<double>(M), std::vector<double>(M) };
+    std::vector<std::vector<double>> env(static_cast<size_t>(parities), std::vector<double>(M));
     bool any = false;
     for (int k = 1; k < B; ++k)
     {
@@ -428,27 +779,37 @@ static inline void addDiffuse(const Settings& s, const Profiles& p, const Length
         if (d <= 0.0 || a <= 0.0)
             continue;
         any = true;
-        const double r = 1.0 - d;
+        const double r = 1.0 - d, beta = clearsBeta(d);
         for (int par = 0; par < parities; ++par)
             std::fill(env[par].begin(), env[par].end(), 0.0);
         // the diffuse energies of the echoes at their times
-        double gn2 = 1.0, rn1 = r;
+        double gn2 = pt.rise ? pt.gain(g, 0) * pt.gain(g, 0) : 1.0, rn1 = r, dn = 1.0;
         for (int e = 0;; ++e)
         {
-            const double t = (e + 1) * tau + s.lookAhead;
+            if (e >= pt.limit || (pt.rise && e >= pt.riseN))
+                break;
+            const double t = (pt.any ? pt.coef(e) : e + firstEcho(s)) * tau + s.lookAhead;
             if (t > len.length + s.lookAhead)
                 break;
             const double x = std::max(0.0, (t - c0) / hopSec);
             const int m = static_cast<int>(x);
             if (m >= M - 1)
                 break;
-            const double v = x - m, E = a * a * gn2 * (1.0 - rn1);
-            std::vector<double>& en = env[pp ? (e & 1) : 0];
+            const double c = 1.0 - beta * dn;   // diffusionClears: clean amplitude
+            const double v = x - m, E = a * a * gn2 * (s.diffusionClears ? 1.0 - c * c : 1.0 - rn1);
+            std::vector<double>& en = env[pp ? (parities == 2 ? (e & 1) : e % parities) : 0];
             en[m] += (1.0 - v) * E;
             en[m + 1] += v * E;
-            gn2 *= g * g;
             rn1 *= r;
-            if (gn2 < kDiffuseFloor)
+            dn *= d;
+            if (pt.rise)   // rising: up to the last one
+            {
+                const double ge = pt.gain(g, e + 1);
+                gn2 = ge * ge;
+                continue;
+            }
+            gn2 *= g * g;
+            if (gn2 < kDiffuseFloor || (s.diffusionClears && gn2 * dn < kDiffuseFloor))
                 break;
         }
         // spread after the echoes, faded with the response, to a power per sample
@@ -461,7 +822,7 @@ static inline void addDiffuse(const Settings& s, const Profiles& p, const Length
             for (int m = 0; m < M; ++m)
             {
                 const double t = c0 + m * hopSec - s.lookAhead;
-                const double sigma = diffuseSpread(d, tau, t);
+                const double sigma = diffuseSpread(s, d, tau, t);
                 const double c = sigma > 0.0 ? std::exp(-hopSec / sigma) : 0.0;
                 r1 += env[par][m];
                 const double o1 = (1.0 - c) * r1;
@@ -478,11 +839,12 @@ static inline void addDiffuse(const Settings& s, const Profiles& p, const Length
         // to the outputs
         for (int ch = 0; ch < 2; ++ch)
         {
-            double gain[2] = { 1.0, 1.0 };
+            double gain[kMaxClasses];
+            std::fill(gain, gain + kMaxClasses, 1.0);
             if (pp)
-                for (int par = 0; par < 2; ++par)
+                for (int par = 0; par < parities; ++par)
                 {
-                    const double gp = panGain(true, ch, par, pan ? pn : neutralPan(s));
+                    const double gp = panGain(true, ch, par, pan ? pn : neutralPan(s), parities);
                     gain[par] = gp * gp;
                 }
             else if (pan)
@@ -495,7 +857,8 @@ static inline void addDiffuse(const Settings& s, const Profiles& p, const Length
             {
                 double w = gain[0] * env[0][m];
                 if (pp)
-                    w += gain[1] * env[1][m];
+                    for (int par = 1; par < parities; ++par)
+                        w += gain[par] * env[par][m];
                 out[static_cast<size_t>(m) * B] = static_cast<float>(w);
             }
         }
@@ -558,7 +921,9 @@ static inline Response build(const Settings& s)
     r.fftSize = N;
     const int H = N / 2;
     const double df = s.fs / N;
-    const bool diffuse = diffused(p), pan = panned(s, p), pp = s.pingPong;
+    const Pattern pt = patternOf(s, p);
+    const bool curve = panned(s, p), pp = s.pingPong;
+    const bool diffuse = diffused(p), pan = curve || pt.panClasses > 2;   // pan gains (steps: always)
     const bool two = pp || diffuse || pan;   // two outputs
 
     // profiles at the bins
@@ -587,22 +952,24 @@ static inline Response build(const Settings& s)
             A[k] = std::exp(std::complex<double>(fft.buf[2 * k], fft.buf[2 * k + 1]));
     }
 
-    // pan: gain of output ch for the echoes of parity par, constant or a minimum-phase filter
-    const int parities = pp ? 2 : 1;
-    const bool panFlat = pan && std::all_of(p.pan.begin(), p.pan.end(), [&](const double v) { return v == p.pan[0]; });
-    double panConst[2][2] = {};
-    std::vector<std::complex<float>> panFilter[2][2];
+    // pan: gain of output ch for the echoes of class par (parity with the classic ping-pong; steps),
+    // constant or a minimum-phase filter; without the curve, the neutral pan
+    const int parities = pt.panClasses, classes = pt.classes, steps = pt.panClasses;
+    const bool panFlat = pan && (!curve || std::all_of(p.pan.begin(), p.pan.end(), [&](const double v) { return v == p.pan[0]; }));
+    const double pan0 = curve ? p.pan[0] : neutralPan(s);
+    double panConst[2][kMaxClasses] = {};
+    MinimumPhaseFilter panFilter[2][kMaxClasses];
     if (pan)
         for (int ch = 0; ch < 2; ++ch)
             for (int par = 0; par < parities; ++par)
             {
                 if (panFlat)
                 {
-                    panConst[ch][par] = panGain(pp, ch, par, p.pan[0]);
+                    panConst[ch][par] = panGain(pp, ch, par, pan0, steps);
                     continue;
                 }
                 panFilter[ch][par] = minimumPhaseFilter(N, s.fs, [&](const double f) {
-                    return panGain(pp, ch, par, Profiles::at(p.pan, uOfFreq(f)));
+                    return panGain(pp, ch, par, Profiles::at(p.pan, uOfFreq(f)), steps);
                 });
             }
 
@@ -615,23 +982,82 @@ static inline Response build(const Settings& s)
     std::vector<float> second(two ? N : 0);
     float* const specs[2] = { fft.buf, second.data() };
     const float scale = 1.0f / N;
+    // echoes one by one: the phases of all the bins first, then blocks of bins
+    std::vector<double> phis(pt.explicitSum ? H + 1 : 0), blockRe, blockIm;
+    if (pt.explicitSum)
+    {
+        double ph = 0.0;
+        for (int k = 0; k <= H; ++k)
+        {
+            if (k > 0)
+                ph += twoPi * df * 0.5 * (tau[k - 1] + tau[k]);
+            phis[k] = ph;
+        }
+        blockRe.resize(static_cast<size_t>(pt.panClasses) * kExplicitBlock);
+        blockIm.resize(blockRe.size());
+    }
+    int block0 = 0, blockN = 0;   // the block of bins computed: block0 .. block0 + blockN - 1
+    std::complex<double> S[kMaxClasses];   // sums of the classes of echoes at a bin (set at each one)
     double phi = 0.0;
     for (int k = 0; k <= H; ++k)
     {
         if (k > 0)
             phi += twoPi * df * 0.5 * (tau[k - 1] + tau[k]);
         const std::complex<double> e = std::polar(1.0, -std::fmod(phi, twoPi));
-        std::complex<double> S[2];
-        std::complex<double> base = (flat ? std::complex<double>(a[k]) : A[k]) * e;
-        if (diffuse)
+        std::complex<double> base = flat ? std::complex<double>(a[k]) : A[k];
+        if (!s.echoZero && !pt.explicitSum)
+            base *= e;
+        // echoSums weighs echo n at (n + 1) tau: one step earlier, the fade from Tf + tau
+        const double Tfk = s.echoZero && cut ? Tf + tau[k] : Tf;
+        if (pt.explicitSum)
+        {
+            if (k >= block0 + blockN)
+            {
+                block0 = k;
+                blockN = std::min(kExplicitBlock, H + 1 - k);
+                explicitBlock(s, pt, blockN, &phis[k], &tau[k], &g[k], diffuse ? &dd[k] : nullptr, Tf, lambda,
+                              r.len.length, blockRe.data(), blockIm.data());
+            }
+            for (int c = 0; c < pt.panClasses; ++c)
+                S[c] = std::complex<double>(blockRe[static_cast<size_t>(c) * blockN + (k - block0)],
+                                            blockIm[static_cast<size_t>(c) * blockN + (k - block0)]);
+        }
+        else if (pt.rise)
+            riseSums(s, pt, g[k], diffuse ? dd[k] : 0.0, phi, classes, S, base);
+        else if (diffuse && s.diffusionClears)
+        {
+            // clean echoes a g^n (1 - beta d^n) e^{-j (n + 1) phi}: S(q) - beta S(q d)
+            echoSums(g[k] * e, g[k], phi, tau[k], classes, Tfk, lambda, S);
+            const double beta = clearsBeta(dd[k]);
+            if (beta > 0.0)
+            {
+                std::complex<double> S2[kMaxClasses];
+                const double gd = g[k] * dd[k];
+                echoSums(gd * e, gd, phi, tau[k], classes, Tfk, lambda, S2);
+                for (int par = 0; par < classes; ++par)
+                    S[par] -= beta * S2[par];
+            }
+        }
+        else if (diffuse)
         {
             const double keep = std::sqrt(1.0 - dd[k]);   // the clean part of each echo: r^(n+1)
             const double gk = g[k] * keep;
-            echoSums(gk * e, gk, phi, tau[k], parities, Tf, lambda, S);
+            echoSums(gk * e, gk, phi, tau[k], classes, Tfk, lambda, S);
             base *= keep;
         }
         else
-            echoSums(g[k] * e, g[k], phi, tau[k], parities, Tf, lambda, S);
+            echoSums(g[k] * e, g[k], phi, tau[k], classes, Tfk, lambda, S);
+        if (!pt.explicitSum && pt.shift > 0.0)
+        {
+            // swing: the classes at odd places of the grid later by shift tau (with a fade, their
+            // weights those of the grid: a small error, only in the fade)
+            const std::complex<double> late = std::polar(1.0, -std::fmod(pt.shift * phi, twoPi));
+            for (int c = 0; c < classes; ++c)
+                if (pt.swung(c))
+                    S[c] *= late;
+            if (classes > parities)   // the swing alone: its two classes are one output
+                S[0] += S[1];
+        }
         if (s.lookAhead > 0.0)
             base *= std::polar(1.0, -std::fmod(twoPi * k * df * s.lookAhead, twoPi));
         std::complex<double> out[2];
@@ -646,7 +1072,7 @@ static inline Response build(const Settings& s)
                 std::complex<double> sum = 0.0;
                 for (int par = 0; par < parities; ++par)
                     sum += S[par] * (panFlat ? std::complex<double>(panConst[ch][par])
-                                             : std::complex<double>(panFilter[ch][par][k]));
+                                             : std::complex<double>(panFilter[ch][par].at(k)));
                 out[ch] = base * sum;
             }
         for (int ch = 0; ch < (two ? 2 : 1); ++ch)
@@ -675,7 +1101,7 @@ static inline Response build(const Settings& s)
         outs[ch]->assign(fft.buf, fft.buf + n);
     }
     if (diffuse)
-        addDiffuse(s, p, r.len, Tf, lambda, pan, outs);
+        addDiffuse(s, p, pt, r.len, Tf, lambda, curve, outs);
     for (int ch = 0; ch < (two ? 2 : 1); ++ch)
     {
         std::vector<float>& out = *outs[ch];

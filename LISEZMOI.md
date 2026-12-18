@@ -1,7 +1,7 @@
 # Spectrolite Delay
 
 Délai spectral (délai, retour, niveau, diffusion et pan dessinés selon la fréquence), VST3/CLAP Windows
-et Linux, LV2 Linux, GPL 3. Étude et décisions : `../ETUDE_DELAY_SPECTRAL.md` (S-D1 à S-D12, hors du dépôt ;
+et Linux, LV2 Linux, GPL 3. Étude et décisions : `../ETUDE_DELAY_SPECTRAL.md` (S-D1 à S-D16, hors du dépôt ;
 V2 au § 10).
 
 ## État
@@ -92,7 +92,62 @@ V2 au § 10).
   validateur 47/47 Linux et Windows, installateur sous Wine (préfixe neuf `build/wine_inst110` : VST3, CLAP, manuels
   identiques à `bin/` et `doc/`, `DisplayVersion` 1.1.0, désinstallé proprement). Fichiers dans `build/release/1.1.0/`
   (même contenu que la 1.0.0), notes `build/release/notes-1.1.0.md` ; release `v1.0.0` retirée, étiquette gardée.
-- Reste : écoute (V2 et ducking, `build/ecoute/v3_ducking/`), essai dans un hôte, préréglages à l'oreille, installateur sur un vrai Windows.
+- **TEMPO verrouillé quand l'hôte donne son tempo** (2026-12-18, demande de l'utilisateur ; non commité, non
+  publié) : sortie `host_tempo` (BPM, 0 = aucun ; dernière sortie, aucun indice d'entrée changé) ; le bouton TEMPO est
+  alors pâle, montre le tempo de l'hôte (arc, valeur, bulle) et ne se règle plus (clic, molette, saisie). Drapeau
+  de capture `SPECTROLITE_UI_DEMO_HOST=<BPM>` (hôte simulé). Captures `build/captures/tempo_host.png`,
+  `tempo_nohost.png`.
+- **Premier écho à 0, bouton AT 0 (FIRST ECHO)** (2026-12-18, demande de l'utilisateur, S-D14 de l'étude ; non
+  commité, non publié) : paramètre `echo_zero` (coupé par défaut), **placé après `duck_release`** (aucune entrée de
+  la 1.1.0 ne change d'indice), clé `echo_zero` des préréglages de l'utilisateur (absente : coupé), hors RANDOM
+  (comme le ducking). L'écho n arrive à n τ au lieu de (n + 1) τ : toute la série un cran plus tôt, niveaux a gⁿ
+  inchangés, écho 0 = le son à travers le filtre LEVEL (phase minimale) ; dans `DelayIR.hpp` : H sans le premier
+  e^{−jφ}, fondu d'une réponse coupée pris au vrai instant de chaque écho (Tf + τ passé à `echoSums`), longueur et
+  diffusion à n τ. Après le pré-retard, baissé par le ducking comme les autres, pair (à gauche) en ping-pong.
+  Bouton sous l'échelle de la carte des échos ; carte et lecture sous la souris (« echoes for ») suivent. `render` :
+  option `-Z`. Vérifié : tests 286 (série à n τ, réponse 100 ms plus tôt avec une courbe de niveau, ping-pong,
+  réponse coupée, diffusion) ; `clap_check` 20 cas (deux avec écho 0 : ping-pong et pré-retard, Sync au tempo de
+  l'hôte et ducking) ; **coupé : réponses identiques au bit à la 1.1.0** (7 configurations, `render -i` contre
+  l'outil de `HEAD`) ; validateur 47/47 Linux et Windows ; rendus `build/ecoute/v4_echo0/` (lead et pluck, Tempo
+  bands et Rain down au tempo, DELAY seul, avec et sans `_echo0` : le son commence 0,1-0,3 ms après la source au lieu
+  de 100-200 ms). **Restent** : manuels FR/EN, README, captures de `doc/` ; carte des échos avec AT 0 non vue en
+  capture (bouton coupé dans la démo).
+- **Diffusion inversée, BLUR GROWS | CLEARS** (2026-12-18, demande de l'utilisateur, S-D15 de l'étude ; non commité,
+  non publié) : paramètre `diffusion_clears` (coupé = GROWS, la diffusion d'avant), après `echo_zero`, clé des
+  préréglages de l'utilisateur `diffusion_clears`, hors RANDOM. CLEARS : premiers échos flous, puis de plus en plus
+  nets ; amplitude nette de l'écho n = 1 − β dⁿ (β = 1 − √(1 − d)) : écho 0 net à 1 − d de son énergie comme en GROWS,
+  part floue ≈ dⁿ⁺¹ (un peu plus : 0,65 au lieu de 0,59 au 5e écho à d = 0,9) ; réponse exacte S(q) − β S(q d) (deux
+  séries géométriques, fondu compris) ; énergie de chaque écho gardée ; étalement σ = ½ d τ pour tous les échos (celui
+  des premiers en GROWS). Écho 0 (AT 0) flou aussi (choix de l'utilisateur). Sélecteur sous l'échelle de la carte des
+  échos (échelle raccourcie, AT 0 dessous) ; carte (voile, part nette) suivie. `render` : option `-C`. Drapeaux de
+  capture `SPECTROLITE_UI_DEMO_CLEARS`, `SPECTROLITE_UI_DEMO_AT0` (avec un préréglage). Vérifié : tests 309 (d = 0
+  identique au bit au sans-diffusion, énergie par octave à 1 dB pour d = 0,3, 0,9, 1, rien avant le premier écho,
+  part nette des échos 0-5, écho 0 et ping-pong, réponse coupée silencieuse à la fin et écho 9 exact) ;
+  `clap_check` 21 cas ; **GROWS : identique au bit à la 1.1.0** (8 réponses, dont 2 diffusées) ; validateur 47/47
+  Linux et Windows. Rendus `build/ecoute/v5_blur/` (lead, pluck : Dissolving echoes en GROWS d = 0,35 et 0,85, CLEARS
+  d = 0,6 et 0,85, CLEARS 0,85 avec AT 0 en DELAY seul). Capture `build/captures/clears.png`. σ à régler à l'oreille.
+- **Motifs des échos** (2026-12-18, non commité, non publié ; S-D16 de l'étude, § 14) : rangée sous la carte des
+  échos (carte ramenée à 140 px) : **SWING** (50-75 %, paramètre `swing` : échos aux places impaires de la grille en
+  retard de (2w − 1) τ ; AT 0 compris), **BOUNCE** (−100 à +100 %, `bounce` : chaque intervalle × 2^−b ; > 0 balle
+  qui rebondit, < 0 ralenti), **SERIES FALL | RISE** (`rise` : série retournée, montée de −60 dB au plus fort puis
+  rien, en autant d'échos que la décroissance de la bande la plus lente, au plus 30 s en retirant les premiers) ;
+  texte du motif à droite ; **STEPS** sous PING-PONG (`steps` : 2, 4, 6, 8, 12, 16 ; position de l'écho n
+  = p cos(2π n / STEPS), p = courbe PAN ou −1 ; 2 = ping-pong classique ; grisé sans PING-PONG). Réglages ajoutés
+  après `diffusion_clears` (indices de la 1.1.0 inchangés), hors RANDOM. Calcul (`DelayIR.hpp`, `Pattern`) : formes
+  exactes par classes d'échos (jusqu'à 16 classes : pan × parité du swing) pour SWING, RISE, STEPS ; BOUNCE : somme
+  écho par écho (au plus 256 échos, intervalle ≥ 0,5 ms, −120 dB), par blocs de 1 024 cases vectorisés (phaseur par
+  série de Taylor du demi-angle, ~1e-9) : construction 0,05 à 0,8 s sur les rendus, 1,7-3,7 s au pire mesuré
+  (délais de 50-100 ms, retour 1, BOUNCE < 0, 30 s, option `-O3` du greffon) ; sans motif, temps de la 1.1.0 (mesuré,
+  écart dans le bruit). `render` : `-w`, `-U`, `-k`, `-o`. Drapeaux de capture `SPECTROLITE_UI_DEMO_PATTERN`,
+  `SPECTROLITE_UI_DEMO_RISE`. Vérifié : tests 375 (formes exactes = somme écho par écho pour swing, rise, steps
+  4-16, courbe PAN, diffusion, réponse coupée) ; `clap_check` 24 cas ; **identique au bit à la 1.1.0 sans motif**
+  (10 réponses) ; validateur 47/47 Linux et Windows ; captures `build/captures/pattern.png`, `rise.png`. Rendus
+  `build/ecoute/v6_patterns/` (lead, pluck : 1 droit, 2 swing 66 %, 3 BOUNCE +40 %, 4 BOUNCE −40 %, 5 RISE, 6 RISE
+  + AT 0 + swing, 7 ping-pong STEPS 8, 8 idem, courbe PAN aux aigus).
+- Reste : écoute (V2 et ducking, `build/ecoute/v3_ducking/` ; écho 0, `build/ecoute/v4_echo0/` ; CLEARS,
+  `build/ecoute/v5_blur/` ; motifs, `build/ecoute/v6_patterns/`), essai dans un hôte (TEMPO verrouillé, AT 0, BLUR,
+  motifs), préréglages à l'oreille (un préréglage de motif ?), installateur sur un vrai Windows ; manuels FR/EN,
+  README, captures de `doc/` pour les ajouts.
 
 ## Fichiers
 
@@ -165,5 +220,6 @@ tempo (crans de 1/16), Long highs, Laser ; `pluck/` : les mêmes sur la phrase d
 - Captures : version autonome Windows `make -j1 -C plugin jack BUILD_DIR_SUFFIX=-demo
   DPF_TARGET_DIR=../build-demo/bin` + variables MinGW de `build.sh` +
   `CXXFLAGS="-DSPECTROLITE_UI_DEMO=-1 -DSPECTROLITE_UI_DEMO_THEME=<0|1> -DSPECTROLITE_UI_DEMO_PRESET=<n>
-  -DSPECTROLITE_UI_DEMO_CURVE=<0-4>"`, puis `tools/capture_ui.sh build-demo/bin/spectrolite_delay.exe
+  -DSPECTROLITE_UI_DEMO_CURVE=<0-4> [-DSPECTROLITE_UI_DEMO_HOST=<BPM>] [-DSPECTROLITE_UI_DEMO_CLEARS]
+  [-DSPECTROLITE_UI_DEMO_AT0] [-DSPECTROLITE_UI_DEMO_PATTERN] [-DSPECTROLITE_UI_DEMO_RISE]"`, puis `tools/capture_ui.sh build-demo/bin/spectrolite_delay.exe
   build/captures/<nom>.png` (la fenêtre s'ouvre sur l'écran ; la bulle suit la vraie souris).
