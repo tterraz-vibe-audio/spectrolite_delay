@@ -4,7 +4,7 @@
  * Copyright (C) 2026 Spectrolite authors
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Everything is drawn in a logical 1200 x 760 space, scaled to the window size (resizable,
+ * Everything is drawn in a logical 1400 x 760 space, scaled to the window size (resizable,
  * aspect ratio kept).  Taken from Noise Padifier (header, presets, A / B, themes, knobs, lists,
  * tooltips) and Thumpsten (drawn curves).
  *   1 CURVES (left): the curves drawn over the frequency (log, 20 Hz - 20 kHz), DELAY | FEEDBACK |
@@ -15,16 +15,16 @@
  *     at the frequency under the mouse.  The curves are the state "curves" (Curve.hpp), part of
  *     the presets and of the A / B sets.
  *   2 TIME: SYNC, RANGE (ms) or BEATS, GRID, TEMPO (Sync without host tempo), SMOOTH.
- *   3 TONE & WIDTH: low cut, high cut, width of the delay, PING-PONG, PAN CURVE (the PAN curve used).
+ *   3 TONE & STEREO: low cut, high cut, width of the delay, PING-PONG, PAN CURVE (the PAN curve used).
  *   below, ECHOES: the echoes (time against frequency: each echo n at (n + 1) tau(f), or n tau(f)
- *   with AT 0, level a g^n, down to -48 dB, its diffuse part as a haze; an image made again only
- *   when the settings or the theme change), the length of the response over it; FIRST ECHO AT 0
- *   (after 1.1.0: the first echo at 0, after the pre-delay) and BLUR GROWS | CLEARS (direction of the
- *   diffusion; after 1.1.0) under the scale.
- *   4 DUCKING (as in Tinplate; after 1.0.0): DUCK, THRESHOLD, ATTACK, RELEASE, meter CUT (the cut of
- *   the delay now).
- *   5 MIX (as in Tinplate): faders DRY, DELAY, OUTPUT, the link between DRY and DELAY (linked:
- *   both views of the parameter Mix, equal power), meters IN, DELAY, OUT.
+ *     with AT 0, level a g^n, down to -48 dB, its diffuse part as a haze; an image made again only
+ *     when the settings or the theme change), the length of the response over it.
+ *   4 PATTERN (after 1.1.0): FIRST ECHO AT 0, BLUR GROWS | CLEARS (direction of the diffusion), SWING,
+ *     BOUNCE, SERIES FALL | RISE, the pattern in words.
+ *   5 DUCKING (as in Tinplate; after 1.0.0): DUCK, THRESHOLD, ATTACK, RELEASE, meter CUT (the cut of
+ *     the delay now).
+ *   6 MIX (as in Tinplate): faders DRY, DELAY, OUTPUT, the link between DRY and DELAY (linked:
+ *     both views of the parameter Mix, equal power), meters IN, DELAY, OUT.
  * Knobs and faders: drag vertically (Shift = fine), mouse wheel, double-click or Ctrl+click = default,
  * right-click = type a value (Enter / Escape).  Lists: click, wheel.  Every control has a tooltip.
  * A / B: two sets of settings to compare, curves included (header: A | B, copy to the other); the
@@ -60,7 +60,7 @@ using DGL_NAMESPACE::Color;
 using spectrolite::Curve;
 using spectrolite::DelayCurves;
 
-static const float kW = 1200.0f;
+static const float kW = DISTRHO_UI_DEFAULT_WIDTH;
 static const float kH = 760.0f;
 static const float kPi = 3.14159265358979f;
 static const float kArcStart = 0.75f * kPi;
@@ -160,27 +160,34 @@ struct Rect {
 };
 
 
-// sections
-static const Rect kSecCurves = { 20, 70, 760, 400 };    // 1 CURVES
-static const Rect kSecTime   = { 790, 70, 390, 216 };   // 2 TIME
-static const Rect kSecOut    = { 790, 296, 390, 174 };  // 3 TONE & WIDTH
-static const Rect kBottom    = { 20, 480, 670, 268 };   // ECHOES
-static const Rect kSecDuck   = { 700, 480, 220, 268 };  // 4 DUCKING
-static const Rect kSecMix    = { 930, 480, 250, 268 };  // 5 MIX
-static const Rect kCurveSel  = { 200, 76, 470, 22 };    // DELAY | FEEDBACK | LEVEL | DIFFUSION | PAN
-static const Rect kPlot      = { 84, 112, 676, 300 };   // the curves
-static const Rect kReadout   = { 40, 432, 720, 30 };    // values under the mouse
-static const Rect kSync      = { 806, 121, 56, 22 };
-static const Rect kTimeInfo  = { 960, 206, 210, 64 };   // tempo and delays
-static const Rect kPingPong  = { 1082, 359, 86, 22 };
-static const Rect kPanCurve  = { 1082, 331, 86, 22 };   // above PING-PONG
-static const Rect kMap       = { 150, 510, 530, 140 };  // the echoes
-static const Rect kRise      = { 336, 681, 104, 22 };   // FALL | RISE, in the row PATTERN under the echoes
-static const Rect kLengthInfo = { 150, 488, 530, 18 };  // length of the response, over the echoes
-static const Rect kDuckMeter = { 748, 515, 120, 9 };    // CUT: the cut of the delay by the ducking
-static const Rect kLink      = { 990, 496, 22, 18 };    // chain between the DRY and DELAY faders
-static const Rect kBlur      = { 32, 600, 104, 22 };    // under the scale of the echoes: GROWS | CLEARS
-static const Rect kEchoZero  = { 32, 662, 104, 22 };    // under it
+// sections: TIME, TONE & STEREO and the header were placed for a width of 1200, moved by kDX; the
+// bottom row: PATTERN on the left, MIX and DUCKING on the right, ECHOES between them
+static const float kDX = kW - 1200.0f;
+static const float kMixX = kW - 270.0f, kDuckW = 190.0f, kDuckX = kMixX - 10.0f - kDuckW, kPatW = 250.0f, kPatX = 20.0f;
+static const float kPatC1 = kPatX + 0.27f * kPatW, kPatC2 = kPatX + 0.73f * kPatW;   // its two columns
+static const Rect kSecCurves = { 20, 70, 760 + kDX, 400 };      // 1 CURVES
+static const Rect kSecTime   = { 790 + kDX, 70, 390, 216 };     // 2 TIME
+static const Rect kSecOut    = { 790 + kDX, 296, 390, 174 };    // 3 TONE & STEREO
+static const Rect kBottom    = { kPatX + kPatW + 10, 480, kDuckX - kPatX - kPatW - 20, 268 };   // ECHOES
+static const Rect kSecPattern = { kPatX, 480, kPatW, 268 };     // 4 PATTERN
+static const Rect kSecDuck   = { kDuckX, 480, kDuckW, 268 };       // 5 DUCKING
+static const Rect kSecMix    = { kMixX, 480, 250, 268 };        // 6 MIX
+static const Rect kCurveSel  = { 200 + 0.5f * kDX, 76, 470, 22 };   // DELAY | FEEDBACK | LEVEL | DIFFUSION | PAN
+static const Rect kPlot      = { 84, 112, 676 + kDX, 300 };     // the curves
+static const Rect kReadout   = { 40, 432, 720 + kDX, 30 };      // values under the mouse
+static const Rect kSync      = { 806 + kDX, 121, 56, 22 };
+static const Rect kTimeInfo  = { 960 + kDX, 206, 210, 64 };     // tempo and delays
+static const Rect kPingPong  = { 1082 + kDX, 359, 86, 22 };
+static const Rect kPanCurve  = { 1082 + kDX, 331, 86, 22 };     // above PING-PONG
+static const Rect kMap       = { kBottom.x + 80, 512, kBottom.w - 90, 200 };   // the echoes
+static const Rect kLengthInfo = { kMap.x, 488, kMap.w, 18 };    // length of the response, over the echoes
+static const Rect kEchoZero  = { kPatC1 - 52, 520, 104, 22 };   // PATTERN: FIRST ECHO AT 0
+static const Rect kBlur      = { kPatC2 - 52, 520, 104, 22 };   // PATTERN: BLUR GROWS | CLEARS
+static const Rect kRise      = { kPatX + 0.5f * kPatW - 52, 672, 104, 22 };   // PATTERN: SERIES FALL | RISE
+static const Rect kDuckMeter = { kDuckX + 44, 515, 100, 9 };    // CUT: the cut of the delay by the ducking
+static const Rect kLink      = { kMixX + 60, 496, 22, 18 };     // chain between the DRY and DELAY faders
+// the image of the echoes: half the size drawn
+static const int kMapW = static_cast<int>(kMap.w * 0.5f), kMapH = static_cast<int>(kMap.h * 0.5f);
 
 enum { kKnobRange = 0, kKnobTempo, kKnobSmooth, kKnobPre, kKnobDry, kKnobWet, kKnobOutput, kKnobLowCut, kKnobHighCut,
        kKnobWidth, kKnobDuck, kKnobDuckThreshold, kKnobDuckAttack, kKnobDuckRelease, kKnobSwing, kKnobBounce,
@@ -195,48 +202,48 @@ struct KnobDef {
 };
 
 static const KnobDef kKnobs[kNumKnobs] = {
-    { kParamRange,   912.0f, 132.0f, 22.0f, "RANGE",
+    { kParamRange,   912.0f + kDX, 132.0f, 22.0f, "RANGE",
       "Delay at the top of the DELAY curve, free (without SYNC): 10 ms to 4 s. Short ranges (under "
       "50 ms) give dispersion, the zap of a kick or a laser; long ones, echoes." },
-    { kParamTempo,  1140.0f, 132.0f, 18.0f, "TEMPO",
+    { kParamTempo,  1140.0f + kDX, 132.0f, 18.0f, "TEMPO",
       "Tempo of the delays with SYNC when the host gives none (a standalone or a stopped host may "
       "not). When the host gives one, it is shown here and used: the knob is then locked." },
-    { kParamSmooth,  912.0f, 230.0f, 18.0f, "SMOOTH",
+    { kParamSmooth,  912.0f + kDX, 230.0f, 18.0f, "SMOOTH",
       "Smooths the curves over the frequency (Gaussian, in octaves): steep edges ring in time "
       "and steep delay curves give chirps; with SYNC, the bands of the GRID are joined by glides. "
       "0: the curves as drawn." },
-    { kParamPreDelay, 840.0f, 230.0f, 18.0f, "PRE-DELAY",
+    { kParamPreDelay, 840.0f + kDX, 230.0f, 18.0f, "PRE-DELAY",
       "Time before all the echoes: echo n of a frequency comes at the pre-delay + (n + 1) x its delay. "
       "Free: 0 to 1 s. With SYNC: 0 to 4 beats of the tempo, rounded to the GRID." },
-    { kParamDry,     978.0f, 610.0f, 70.0f, "DRY",
+    { kParamDry,     kMixX + 48.0f, 610.0f, 70.0f, "DRY",
       "Level of the dry signal, dB (at the bottom: off), delayed by the latency like the delay. "
       "Linked to DELAY (the chain above): the mix, equal power." },
-    { kParamWet,    1025.0f, 610.0f, 70.0f, "DELAY",
+    { kParamWet,    kMixX + 95.0f, 610.0f, 70.0f, "DELAY",
       "Level of the delay alone, dB (at the bottom: off). DELAY at 0 dB and DRY off: the delay only "
       "(for a send, or dispersion)." },
-    { kParamOutput, 1072.0f, 610.0f, 70.0f, "OUTPUT",
+    { kParamOutput, kMixX + 142.0f, 610.0f, 70.0f, "OUTPUT",
       "Gain of the whole output, dry and delay." },
-    { kParamLowCut,  850.0f, 370.0f, 20.0f, "LOW CUT",
+    { kParamLowCut,  850.0f + kDX, 370.0f, 20.0f, "LOW CUT",
       "High-pass on the delay only (12 dB / octave). At the minimum: off." },
-    { kParamHighCut, 925.0f, 370.0f, 20.0f, "HIGH CUT",
+    { kParamHighCut, 925.0f + kDX, 370.0f, 20.0f, "HIGH CUT",
       "Low-pass on the delay only (12 dB / octave). At the maximum: off." },
-    { kParamWidth,  1000.0f, 370.0f, 20.0f, "WIDTH",
+    { kParamWidth,  1000.0f + kDX, 370.0f, 20.0f, "WIDTH",
       "Stereo width of the delay: 0 % mono, 100 % as it comes, 200 % side doubled." },
-    { kParamDuck,    755.0f, 572.0f, 18.0f, "DUCK",
+    { kParamDuck,    kDuckX + 0.26f * kDuckW, 572.0f, 18.0f, "DUCK",
       "Ducking: lowers the delay while the input plays, so that the echoes do not cover it and "
       "come up in the gaps. Largest cut, 0 to 30 dB; 0: off." },
-    { kParamDuckThreshold, 865.0f, 572.0f, 18.0f, "THRESHOLD",
+    { kParamDuckThreshold, kDuckX + 0.74f * kDuckW, 572.0f, 18.0f, "THRESHOLD",
       "Level of the input (dry signal, peak) over which the delay is lowered: as many dB as the "
       "input goes over it, at most DUCK." },
-    { kParamDuckAttack,  755.0f, 668.0f, 18.0f, "ATTACK",
+    { kParamDuckAttack,  kDuckX + 0.26f * kDuckW, 668.0f, 18.0f, "ATTACK",
       "How fast the delay goes down when the input comes in, 1 to 200 ms." },
-    { kParamDuckRelease, 865.0f, 668.0f, 18.0f, "RELEASE",
+    { kParamDuckRelease, kDuckX + 0.74f * kDuckW, 668.0f, 18.0f, "RELEASE",
       "How fast the delay comes back up when the input stops, 50 ms to 3 s." },
-    { kParamSwing,  200.0f, 692.0f, 13.0f, "SWING",
+    { kParamSwing,  kPatC1, 606.0f, 18.0f, "SWING",
       "Every other echo late: those at odd places of the grid (the first one, or with AT 0 the second) "
       "by up to half an interval. 50 %: straight; 66 %: triplets; 75 %: dotted. With SYNC, a swing "
       "of the tempo; each band swings at its own delay." },
-    { kParamBounce, 280.0f, 692.0f, 13.0f, "BOUNCE",
+    { kParamBounce, kPatC2, 606.0f, 18.0f, "BOUNCE",
       "Each interval between the echoes times 2^-BOUNCE: above 0 shorter and shorter (a bouncing "
       "ball: the echoes roll faster and stop); below 0 longer and longer (slowing down). Each band "
       "bounces at its own delay. Off at 0. The delay is rebuilt more slowly (up to a few seconds "
@@ -254,13 +261,13 @@ struct ListDef {
 enum { kListBeats = 0, kListGrid, kListSteps, kNumLists };
 
 static const ListDef kLists[kNumLists] = {
-    { kParamBeats, { 966, 120, 58, 24 }, "BEATS",
+    { kParamBeats, { 966 + kDX, 120, 58, 24 }, "BEATS",
       "Delay at the top of the DELAY curve with SYNC, in beats (quarter notes) of the tempo. Click: "
       "the list; wheel: next / previous." },
-    { kParamGrid,  { 1040, 120, 58, 24 }, "GRID",
+    { kParamGrid,  { 1040 + kDX, 120, 58, 24 }, "GRID",
       "With SYNC, every delay is rounded to this note value (T: triplet); off: delays free in "
       "beats. SMOOTH joins the steps by glides." },
-    { kParamSteps, { 1082, 387, 86, 22 }, nullptr,
+    { kParamSteps, { 1082 + kDX, 387, 86, 22 }, nullptr,
       "With PING-PONG: the echoes sweep from one side to the other and back over this many echoes "
       "(2: the classic ping-pong; 4: left, centre, right, centre...). The PAN curve, when used, gives "
       "the width of the sweep at each frequency (and its first side)." },
@@ -268,9 +275,9 @@ static const ListDef kLists[kNumLists] = {
 
 static const float kListRowH = 19.0f;
 
-static const Rect kPreset  = { 556, 16, 220, 26 };     // drop-down box; the list opens below it
-static const Rect kAB      = { 784, 17, 50, 24 };      // A | B
-static const Rect kCopy    = { 838, 17, 34, 24 };      // copy the current set to the other
+static const Rect kPreset  = { 556 + kDX, 16, 220, 26 };     // drop-down box; the list opens below it
+static const Rect kAB      = { 784 + kDX, 17, 50, 24 };      // A | B
+static const Rect kCopy    = { 838 + kDX, 17, 34, 24 };      // copy the current set to the other
 static const float kMenuItemH = 22.0f;     // preset list: item
 static const float kMenuHeaderH = 20.0f;   // section title (FACTORY, USER)
 static const float kMenuDividerH = 9.0f;   // line before "Save current settings..."
@@ -283,12 +290,12 @@ struct MenuRow {
     int index;    // factory preset, saved preset (in fUserNames) or section (0 factory, 1 user)
     float y, h;   // y from the top of the list content
 };
-static const Rect kTheme   = { 880, 17, 120, 24 };   // wide enough for SCHILLER
-static const Rect kRandom  = { 1008, 17, 60, 24 };      // every preset setting drawn at random
-static const Rect kBypass  = { 1076, 14, 104, 30 };
+static const Rect kTheme   = { 880 + kDX, 17, 120, 24 };   // wide enough for SCHILLER
+static const Rect kRandom  = { 1008 + kDX, 17, 60, 24 };      // every preset setting drawn at random
+static const Rect kBypass  = { 1076 + kDX, 14, 104, 30 };
 
 // meters: three vertical bars in MIX, right of the faders, as tall as them; dBFS scale on their left
-static const float kMeterX[3] = { 1112.0f, 1130.0f, 1148.0f };   // IN, DELAY, OUT
+static const float kMeterX[3] = { kMixX + 182.0f, kMixX + 200.0f, kMixX + 218.0f };   // IN, DELAY, OUT
 static const float kMeterW = 8.0f, kMeterTop = 540.0f, kMeterBottom = 680.0f;
 
 // position of the dry and wet faders: piecewise linear in dB, off at the bottom (as Tinplate)
@@ -553,6 +560,7 @@ protected:
         drawTimeSection();
         drawOutputSection();
         drawBottom();
+        drawPatternSection();
         drawDuckSection();
         drawMixSection();
         if (fMenuOpen)
@@ -690,6 +698,10 @@ protected:
 
     bool onMotion(const MotionEvent& ev) override
     {
+#ifdef SPECTROLITE_UI_DEMO
+        if (SPECTROLITE_UI_DEMO < 0)
+            return true;   // screenshots without a tooltip: the real mouse is ignored
+#endif
         const float s = scaleFactor();
         const float x = static_cast<float>(ev.pos.getX()) / s;
         const float y = static_cast<float>(ev.pos.getY()) / s;
@@ -1842,12 +1854,21 @@ private:
     }
 
     // small arrow in the gap between two sections: the signal goes from left to right
-    void flowArrow(const float x, const float y)
+    void flowArrow(const float x, const float y, const bool down = false)
     {
         beginPath();
-        moveTo(x - 3, y - 7);
-        lineTo(x + 4, y);
-        lineTo(x - 3, y + 7);
+        if (down)
+        {
+            moveTo(x - 7, y - 3);
+            lineTo(x, y + 4);
+            lineTo(x + 7, y - 3);
+        }
+        else
+        {
+            moveTo(x - 3, y - 7);
+            lineTo(x + 4, y);
+            lineTo(x - 3, y + 7);
+        }
         closePath();
         fillColor(fT->arrow);
         fill();
@@ -2116,9 +2137,15 @@ private:
         panel(kSecCurves);
         flowArrow(kSecCurves.x + kSecCurves.w + 5, kSecTime.y + kSecTime.h * 0.5f);
         panel(kSecTime);
+        flowArrow(kSecTime.x + kSecTime.w * 0.5f, kSecTime.y + kSecTime.h + 5, true);
         panel(kSecOut);
+        // bottom row: PATTERN -> ECHOES -> DUCKING -> MIX
+        panel(kSecPattern);
+        flowArrow(kSecPattern.x + kSecPattern.w + 5, kSecPattern.y + kSecPattern.h * 0.5f);
         panel(kBottom);
+        flowArrow(kBottom.x + kBottom.w + 5, kBottom.y + kBottom.h * 0.5f);
         panel(kSecDuck);
+        flowArrow(kSecDuck.x + kSecDuck.w + 5, kSecDuck.y + kSecDuck.h * 0.5f);
         panel(kSecMix);
     }
 
@@ -2453,19 +2480,19 @@ private:
 
     void drawOutputSection()
     {
-        sectionTitle(kSecOut, "3", "TONE & WIDTH", "of the delay");
+        sectionTitle(kSecOut, "3", "TONE & STEREO", "of the delay");
         button(kPingPong, fValues[kParamPingPong] > 0.5f, "PING-PONG", 9);
         button(kPanCurve, panCurveOn(), "PAN CURVE", 9);
         drawListBox(kListSteps);
         const Rect& st = kLists[kListSteps].box;
-        label(st.x + st.w * 0.5f, st.y + st.h + 22, 11, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, "STEREO", 1.5f);
+        label(st.x + st.w * 0.5f, st.y + st.h + 22, 11, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, "PAN", 1.5f);
         for (int k = kKnobLowCut; k <= kKnobWidth; ++k)
             drawKnob(k);
     }
 
     void drawMixSection()
     {
-        sectionTitle(kSecMix, "5", "MIX", "");
+        sectionTitle(kSecMix, "6", "MIX", "");
         // scale of the dry and delay faders, on the left of the dry one
         const KnobDef& f = kKnobs[kKnobDry];
         const float marks[] = { 6.0f, 0.0f, -12.0f, -24.0f, -40.0f, -60.0f };
@@ -2484,7 +2511,7 @@ private:
 
     void drawDuckSection()
     {
-        sectionTitle(kSecDuck, "4", "DUCKING", "");
+        sectionTitle(kSecDuck, "5", "DUCKING", "");
         for (int k = kKnobDuck; k <= kKnobDuckRelease; ++k)
             drawKnob(k);
 
@@ -3019,7 +3046,7 @@ private:
     {
         label(kBottom.x + 12, kBottom.y + 18, 10, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, "ECHOES", 1);
         // scale of the map
-        const float bx = kBottom.x + 14, by = kBottom.y + 46, bh = 60;
+        const float bx = kBottom.x + 14, by = kMap.y + 10, bh = 60;
         beginPath();
         rect(bx, by, 10, bh);
         fillPaint(linearGradient(0, by, 0, by + bh, mapColour(1.0f), mapColour(0.15f)));
@@ -3030,24 +3057,28 @@ private:
             std::snprintf(b, sizeof(b), "%d", -d);
             label(bx + 16, by + bh * d / 48.0f, 8, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, b);
         }
-        label(bx + 44, by + bh * 0.5f, 8, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, "dB");
+        label(bx + 16, by + bh + 16, 8, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, "dB");
+        drawMap();
+        drawLengthInfo();
+    }
+
+    // 4 PATTERN: FIRST ECHO AT 0, BLUR; SWING, BOUNCE; SERIES, and the pattern in words
+    void drawPatternSection()
+    {
+        sectionTitle(kSecPattern, "4", "PATTERN", "of the echoes");
+        button(kEchoZero, echoZero(), "AT 0", 9);
+        label(kEchoZero.x + kEchoZero.w * 0.5f, kEchoZero.y + kEchoZero.h + 16, 10, fT->text,
+              ALIGN_CENTER | ALIGN_MIDDLE, "FIRST ECHO", 1.5f);
         static const char* const blur[] = { "GROWS", "CLEARS" };
         segmented(kBlur, blur, 2, fValues[kParamDiffusionClears] > 0.5f ? 1 : 0, 9);
         label(kBlur.x + kBlur.w * 0.5f, kBlur.y + kBlur.h + 16, 10, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, "BLUR", 1.5f);
-        // row PATTERN under the echoes
         drawKnob(kKnobSwing);
         drawKnob(kKnobBounce);
         static const char* const series[] = { "FALL", "RISE" };
         segmented(kRise, series, 2, fValues[kParamRise] > 0.5f ? 1 : 0, 9);
-        label(kRise.x + kRise.w * 0.5f, kKnobs[kKnobSwing].cy + kKnobs[kKnobSwing].r + 17, 11, fT->text,
-              ALIGN_CENTER | ALIGN_MIDDLE, "SERIES", 1.5f);
-        label(kRise.x + kRise.w + 24, kRise.y + kRise.h * 0.5f, 9.5f, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE,
-              patternText().c_str(), 0.2f);
-        button(kEchoZero, echoZero(), "AT 0", 9);
-        label(kEchoZero.x + kEchoZero.w * 0.5f, kEchoZero.y + kEchoZero.h + 16, 10, fT->text,
-              ALIGN_CENTER | ALIGN_MIDDLE, "FIRST ECHO", 1.5f);
-        drawMap();
-        drawLengthInfo();
+        label(kRise.x + kRise.w * 0.5f, kRise.y + kRise.h + 16, 10, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, "SERIES", 1.5f);
+        label(kSecPattern.x + kSecPattern.w * 0.5f, kSecPattern.y + kSecPattern.h - 14, 9.5f, fT->dim,
+              ALIGN_CENTER | ALIGN_MIDDLE, patternText().c_str(), 0.2f);
     }
 
     void drawMap()
@@ -3370,7 +3401,6 @@ private:
     spectrolite::Profiles fProfiles;
     spectrolite::Length fLength;
     // map of the echoes: image, and the theme it was made for (-1: to make again)
-    static const int kMapW = 265, kMapH = 70;    // half the size drawn
     NanoImage fMap;
     int fMapTheme = -1;
     double fPre = 0.0;            // pre-delay heard, s (the map starts the echoes after it)
