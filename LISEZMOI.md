@@ -162,6 +162,15 @@ V2 au § 10).
   sans avertissement), validateur 47/47 Linux et Windows, installateur sous Wine (préfixe neuf
   `build/wine_inst120` : VST3, CLAP, manuels identiques, `DisplayVersion` 1.2.0, désinstallé proprement). Fichiers
   `build/release/1.2.0/`, notes `build/release/notes-1.2.0.md` ; release `v1.1.0` retirée, étiquette gardée.
+- **Rendus de tous les préréglages par le greffon** (2026-12-18, après la 1.2.0) : `tools/clap_render.cpp`
+  (hôte CLAP minimal : préréglage d'usine par numéro ou nom, paramètres et courbes donnés au greffon, 3 s de
+  silence en temps réel pour la construction, puis le fichier et la queue jusqu'à −120 dBFS ; tout le greffon
+  entendu, filtres, largeur, ducking compris, contrairement à `render`) ; `tools/ecoute_presets.sh SOURCE DIR` (les
+  16 préréglages) ; lecture et écriture des WAV sorties de `render.cpp` dans `tools/WavFile.hpp` (`render`
+  identique). Vérifié : Rain down par `clap_render` = `render` à 1,5e-8. Rendus `build/ecoute/v7_toc/` sur le click
+  seul du préréglage Kick de Thumpsten (`render -p Kick -m 00200000`, crête −15 dBFS ; `build/ecoute/src_toc_thumpsten.wav`).
+  Puis `v7_cloche/` (BELL 01 Noel de Hardstyle Forge, phrase de 15,6 s), `v7_tok/`, `v7_euphoric/` (préréglages Tok et
+  Euphoric de Thumpsten, crête 0 dBFS : sorties jusqu'à +4,6 dBFS, WAV flottants non écrêtés).
 - Reste : écoute (V2 et ducking, `build/ecoute/v3_ducking/` ; écho 0, `build/ecoute/v4_echo0/` ; CLEARS,
   `build/ecoute/v5_blur/` ; motifs, `build/ecoute/v6_patterns/`), essai dans un hôte (TEMPO verrouillé, AT 0, BLUR,
   motifs, fenêtre 1400 × 760), préréglages à l'oreille (un préréglage de motif ?), installateur sur un vrai Windows.
@@ -232,6 +241,8 @@ tempo (crans de 1/16), Long highs, Laser ; `pluck/` : les mêmes sur la phrase d
   téléverser à la main. Prochaine release (nouveau numéro) : `getVersion`, `VERSION` de l'installateur, `\author` des
   manuels, PDF recompilés avant `makensis`, archives comme `build/release/1.0.0/`, retirer la release précédente
   (étiquette gardée).
+- Écouter un son à travers tous les préréglages : `tools/ecoute_presets.sh SOURCE.wav build/ecoute/DOSSIER` (après
+  `./build.sh` ; le vrai greffon CLAP, `build/clap_render`).
 - Pistes vues, non proposées : carte des échos sans indication du pan ; ping-pong et diffusion à trames de 21 ms
   (flou sous 20 ms de retard).
 - Captures : version autonome Windows `make -j1 -C plugin jack BUILD_DIR_SUFFIX=-demo
