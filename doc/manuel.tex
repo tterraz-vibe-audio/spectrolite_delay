@@ -33,7 +33,7 @@
 
 \title{\textsf{\textbf{SPECTRO}}\textcolor{schiller}{\textsf{\textbf{LITE}}}~\textsf{DELAY}\\[4pt]
 \large Délai spectral --- manuel d'utilisation et description de l'algorithme}
-\author{Version 1.2.0}
+\author{Version 1.2.1}
 \date{}
 
 \begin{document}
@@ -479,6 +479,10 @@ même retard partout, le retour monte avec la fréquence et les aigus durent.}
   graves au centre jusqu'à 200\,Hz, ping-pong complet au-dessus de 1\,kHz.
 \item \textsf{Ducked echoes} : 375\,ms partout, retour 60\,\%, \ctl{DUCK} 12\dB{} : les échos
   baissent pendant la phrase et reviennent dans les silences.
+\item \textsf{Underwater} : comme entendu sous l'eau. Tout mouillé (\ctl{MIX} 100\,\%), \ctl{FIRST ECHO} \ctl{AT 0},
+  échos courts (45\,ms dans le grave, 25\,ms dans l'aigu), retour 50 à 40\,\%, \ctl{DIFFUSION} 75\,\% ;
+  niveau plein jusqu'à 500\,Hz, $-24$\dB{} à 2\,kHz, plus rien au-dessus de 8\,kHz, \ctl{HIGH CUT}
+  1\,800\,Hz, \ctl{WIDTH} 60\,\%.
 \end{itemize}
 Ils sont posés d'après des rendus d'essai et le sens des courbes, pas encore réglés à l'oreille
 sur de la musique : prenez-les comme points de départ.

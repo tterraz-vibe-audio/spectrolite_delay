@@ -171,6 +171,17 @@ V2 au § 10).
   seul du préréglage Kick de Thumpsten (`render -p Kick -m 00200000`, crête −15 dBFS ; `build/ecoute/src_toc_thumpsten.wav`).
   Puis `v7_cloche/` (BELL 01 Noel de Hardstyle Forge, phrase de 15,6 s), `v7_tok/`, `v7_euphoric/` (préréglages Tok et
   Euphoric de Thumpsten, crête 0 dBFS : sorties jusqu'à +4,6 dBFS, WAV flottants non écrêtés).
+- **Préréglage d'usine Underwater, release `v1.2.1`** (2026-12-20, demande de l'utilisateur) : écouter
+  sous l'eau. Tout mouillé (MIX 100), AT 0 (le son lui-même passe par la réponse), RANGE 100 ms, échos de 45 ms
+  (graves) à 25 ms (aigus), retour 0,5 → 0,4, BLUR 0,75 (queue courte, dense et floue), LEVEL 0 dB jusqu'à 500 Hz,
+  −24 dB à 2 kHz, −48 dB à 5 kHz, silence au-delà de 8 kHz, HIGH CUT 1 800 Hz, WIDTH 60 %, OUTPUT −2 dB. Réglé
+  sur des mesures de bandes, pas à l'oreille : crête de la boucle −8,6 dBFS (source 0), cloche −12,7 (source −7,9),
+  kicks Tok et Kick de Thumpsten à 0 dBFS : +2,9 et +0,5 dBFS (graves accumulés). Rendus
+  `build/ecoute/v8_underwater/` (`*_sec.wav` : sources). Tests 375 inchangés. Délai différent selon la
+  fréquence gardé (proposé égal, refusé). Release : numéro 1.2.1 (`getVersion`, `VERSION`, `\author`, README),
+  manuels FR/EN (liste des préréglages) recompilés, greffon et installateur refaits par `make` et `makensis` seuls
+  (code du moteur inchangé : ni tests, ni validateur, ni essai sous Wine, décision) ; fichiers `build/release/1.2.1/`
+  (même contenu que la 1.2.0), notes `build/release/notes-1.2.1.md` ; release `v1.2.0` retirée, étiquette gardée.
 - Reste : écoute (V2 et ducking, `build/ecoute/v3_ducking/` ; écho 0, `build/ecoute/v4_echo0/` ; CLEARS,
   `build/ecoute/v5_blur/` ; motifs, `build/ecoute/v6_patterns/`), essai dans un hôte (TEMPO verrouillé, AT 0, BLUR,
   motifs, fenêtre 1400 × 760), préréglages à l'oreille (un préréglage de motif ?), installateur sur un vrai Windows.

@@ -14,8 +14,8 @@ echoes while the highs dissolve into a reverb. With short times the delay no lon
 **Download**: [latest release](https://github.com/tterraz-vibe-audio/spectrolite_delay/releases/latest)
 (Windows installer, Windows and Linux archives, manuals).
 
-> **Status**: version 1.2.0 (patterns of the echoes, first echo at 0, blur that clears, ping-pong
-> sweeps, a wider window). Not yet tried systematically in the various hosts;
+> **Status**: version 1.2.1 (a new factory preset, Underwater; 1.2.0: patterns of the echoes, first echo
+> at 0, blur that clears, ping-pong sweeps, a wider window). Not yet tried systematically in the various hosts;
 > factory presets set from test renders, not yet tuned by ear on music. Reports are welcome.
 
 ## Features

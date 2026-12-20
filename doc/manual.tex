@@ -33,7 +33,7 @@
 
 \title{\textsf{\textbf{SPECTRO}}\textcolor{schiller}{\textsf{\textbf{LITE}}}~\textsf{DELAY}\\[4pt]
 \large Spectral delay --- user manual and description of the algorithm}
-\author{Version 1.2.0}
+\author{Version 1.2.1}
 \date{}
 
 \begin{document}
@@ -469,6 +469,9 @@ everywhere, the feedback rises with the frequency and the highs last.}
   lows in the centre up to 200\,Hz, full ping-pong above 1\,kHz.
 \item \textsf{Ducked echoes}: 375\,ms everywhere, feedback 60\,\%, \ctl{DUCK} 12\dB: the echoes
   go down during the phrase and come back in the gaps.
+\item \textsf{Underwater}: as heard under water. All wet (\ctl{MIX} 100\,\%), \ctl{FIRST ECHO} \ctl{AT 0}, short echoes
+  (45\,ms in the lows, 25\,ms in the highs), feedback 50 to 40\,\%, \ctl{DIFFUSION} 75\,\%; full level up
+  to 500\,Hz, $-24$\dB{} at 2\,kHz, nothing above 8\,kHz, \ctl{HIGH CUT} 1\,800\,Hz, \ctl{WIDTH} 60\,\%.
 \end{itemize}
 They were set from test renders and the meaning of the curves, not yet tuned by ear on music: take
 them as starting points.

@@ -379,6 +379,11 @@ static const SpectrolitePreset kSpectrolitePresets[] = {
     // after 1.0.0: ducking
     makePreset("Ducked echoes", { { kParamRange, 1000 }, { kParamMix, 45 }, { kParamDuck, 12 } },
                "delay=0:0.375:0 1:0.375:0|feedback=0:0.6316:0 1:0.6316:0"),
+    // after 1.2.0: heard from under water (all wet, highs gone above 2 kHz, short dense blurred tail)
+    makePreset("Underwater", { { kParamRange, 100 }, { kParamEchoZero, 1 }, { kParamHighCut, 1800 },
+                               { kParamWidth, 60 }, { kParamMix, 100 }, { kParamOutput, -2 } },
+               "delay=0:0.45:0 1:0.25:0|feedback=0:0.5:0 0.466:0.5:0 1:0.4:0"
+               "|level=0:0.90909:0 0.466:0.90909:0 0.667:0.5455:0 0.799:0.1818:0 0.9:0:0 1:0:0|diffusion=0:0.75:0 1:0.75:0"),
 };
 
 static const int kSpectrolitePresetCount = sizeof(kSpectrolitePresets) / sizeof(kSpectrolitePresets[0]);
